@@ -298,6 +298,21 @@ final class EconomyStore {
     }
     func ownedAll() throws -> [OwnedItem] { try context.fetch(FetchDescriptor<OwnedItem>()) }
 
+    /// Outdoor places live in the point ledger only: no catalog row, so the
+    /// collection count and room decorations stay as they are.
+    func unlockedPlaces() throws -> Set<String> {
+        PlaceUnlock.unlocked(in: try context.fetch(FetchDescriptor<PointTransaction>()))
+    }
+
+    func unlockPlace(_ place: String) throws {
+        guard let price = PlaceUnlock.prices[place] else { throw StoreError.notFound }
+        guard try !unlockedPlaces().contains(place) else { throw StoreError.alreadyOwned }
+        guard try balance() >= price else { throw StoreError.insufficient }
+        try transaction {
+            context.insert(PointTransaction(amount: -price, kind: .purchase, relatedId: PlaceUnlock.prefix + place, note: "장소 열기"))
+        }
+    }
+
     /// Called inside the same transaction as stop. Even zero-point work gets a receipt
     /// so fractions accumulate without permitting retries to earn twice.
     @discardableResult
@@ -458,6 +473,21 @@ final class EconomyStore {
                 if seed.defaultOwned { context.insert(OwnedItem(catalogId: seed.id, equippedSlot: seed.slot)) }
             }
         }
+    }
+}
+
+// MARK: - 바깥 장소 (포인트로 한 번 열면 계속 사용, 카탈로그·도감과 별개)
+
+enum PlaceUnlock {
+    static let prefix = "place."
+    /// 방과 상점가 골목은 무료라 여기에 없다.
+    static let prices: [String: Int] = ["farm": 3_000, "roof": 4_000, "camp": 5_000]
+
+    static func unlocked(in ledger: [PointTransaction]) -> Set<String> {
+        Set(ledger.compactMap { tx in
+            guard tx.kind == .purchase, let id = tx.relatedId, id.hasPrefix(prefix) else { return nil }
+            return String(id.dropFirst(prefix.count))
+        })
     }
 }
 

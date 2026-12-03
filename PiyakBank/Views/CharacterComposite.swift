@@ -21,6 +21,9 @@ struct CharacterComposite: View {
     var interactionID = 0
     var onInteract: (() -> Void)?
     var onActivity: (String) -> Void = { _ in }
+    /// Set by the home screen. `nil` keeps the classic room framing used elsewhere.
+    var place: PiyakPlace?
+    var expanded = false
     @State private var visible = false
     @State private var intersectsScreen = true
     @State private var powerLimited = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -37,6 +40,7 @@ struct CharacterComposite: View {
             equipped[slot.rawValue].flatMap { id in catalog.first { $0.id == id }?.displayName }
         }
         let wearing = names.isEmpty ? "기본 차림이에요" : "\(names.joined(separator: ", "))을 착용했어요"
+        if let place, place.isOutdoor { return "\(place.title)의 삐약이. \(wearing)" }
         return showRoom ? "삐약이의 방. \(wearing)" : "삐약이. \(wearing)"
     }
     private var shouldAnimate: Bool {
@@ -81,7 +85,7 @@ struct CharacterComposite: View {
                        allowsInspection: allowsInspection, inspectionYaw: inspectionYaw,
                        inspectionZoom: inspectionZoom, inspectionResetID: inspectionResetID,
                        interactionID: interactionID, onInteract: onInteract,
-                       onActivity: onActivity,
+                       onActivity: onActivity, place: showRoom ? place : nil, expanded: expanded,
                        debugPlaybackGate: debugPlaybackGate, playbackPauseReason: playbackPauseReason)
             // A SceneKit view exposes nothing useful to VoiceOver on its own, so the
             // room is described as a single element instead of being skipped entirely.
@@ -142,12 +146,16 @@ struct PiyakSceneView: UIViewRepresentable {
     var interactionID = 0
     var onInteract: (() -> Void)?
     var onActivity: (String) -> Void = { _ in }
+    var place: PiyakPlace?
+    var expanded = false
     var debugPlaybackGate: String?
     var playbackPauseReason: String?
 
     final class Coordinator: NSObject {
         var key = ""
-        var behavior: PiyakBehavior?
+        var behavior: PiyakLife?
+        var outdoorCamera: PiyakOutdoorCamera?
+        var roomFraming: Bool?
         var onActivity: (String) -> Void = { _ in }
         var invalidated = false
         var sceneGeneration = 0
@@ -360,17 +368,32 @@ struct PiyakSceneView: UIViewRepresentable {
         let pauseReasonChanged = coordinator.playbackPauseReason != playbackPauseReason
         let resumed = animated && !coordinator.wasAnimating
         coordinator.playbackPauseReason = playbackPauseReason
-        let key = equipped.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ";") + "\(icon)"
+        let key = equipped.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ";")
+            + "\(icon)" + (place?.rawValue ?? "")
         let sceneChanged = key != coordinator.key
         if sceneChanged {
             context.coordinator.key = key
             coordinator.sceneGeneration += 1
             let generation = coordinator.sceneGeneration
             coordinator.behavior?.stop()
-            view.scene = PiyakScene.make(equipped: equipped, animated: false, icon: icon)
+            coordinator.outdoorCamera = nil; coordinator.roomFraming = nil
+            let stage = icon ? nil : place.flatMap { $0.isOutdoor ? PiyakOutdoorScene.make(place: $0, equipped: equipped) : nil }
+            view.scene = stage?.scene ?? PiyakScene.make(equipped: equipped, animated: false, icon: icon)
             view.pointOfView = view.scene?.rootNode.childNodes.first { $0.camera != nil }
             coordinator.captureInspectionCamera(in: view)
-            if let scene = view.scene, !icon {
+            if let stage {
+                coordinator.outdoorCamera = stage.camera
+                coordinator.behavior = PiyakOutdoorBehavior(stage: stage) { [weak coordinator] label in
+                    Task { @MainActor [weak coordinator] in
+                        guard let coordinator, !coordinator.invalidated, coordinator.sceneGeneration == generation,
+                              coordinator.wasAnimating, coordinator.playbackPauseReason == nil,
+                              coordinator.behavior?.currentActivity == label,
+                              coordinator.lastActivity != label else { return }
+                        coordinator.lastActivity = label
+                        coordinator.onActivity(label)
+                    }
+                }
+            } else if let scene = view.scene, !icon {
                 coordinator.behavior = PiyakBehavior(scene: scene, equipped: equipped) { [weak coordinator] label in
                     Task { @MainActor [weak coordinator] in
                         guard let coordinator, !coordinator.invalidated, coordinator.sceneGeneration == generation,
@@ -382,6 +405,22 @@ struct PiyakSceneView: UIViewRepresentable {
                     }
                 }
             } else { coordinator.behavior = nil }
+            view.setNeedsDisplay()
+        }
+        // Home framing: the outdoor camera eases between close and wide; the room
+        // keeps its width and gains floor and wall when the panel grows.
+        if let camera = coordinator.outdoorCamera {
+            camera.setExpanded(expanded, animated: animated && renderingEnabled && !sceneChanged)
+            if !animated { view.setNeedsDisplay() }
+        } else if place == .room, !icon, coordinator.roomFraming != expanded,
+                  let camera = view.pointOfView?.camera {
+            let first = coordinator.roomFraming == nil
+            coordinator.roomFraming = expanded
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = animated && renderingEnabled && !first ? 0.35 : 0
+            camera.projectionDirection = .horizontal
+            camera.orthographicScale = expanded ? 3.35 : 3.75
+            SCNTransaction.commit()
             view.setNeedsDisplay()
         }
         let inspectionEnabled = allowsInspection && renderingEnabled

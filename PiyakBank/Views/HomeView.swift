@@ -19,41 +19,76 @@ struct HomeView: View {
     @State private var lastInteractionAt: TimeInterval = -.infinity
     @State private var activity = "반가워! 오늘도 함께해"
     @AppStorage("room_animations_enabled") private var roomAnimationsEnabled = true
+    @AppStorage(PiyakPlace.storageKey) private var placeRaw = PiyakPlace.room.rawValue
+    @AppStorage(PiyakPlace.expandedKey) private var expanded = false
+    @State private var showPlaces = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var balance: Int { transactions.filter { $0.kind != .legacy }.reduce(0) { $0 + $1.amount } }
     private var earnedPoints: Int { transactions.filter { $0.kind == .accrual }.reduce(0) { $0 + $1.amount } }
     private var running: Bool { session.snapshot.isRunning }
     private var paused: Bool { session.snapshot.isPaused }
+    private var unlockedPlaces: Set<String> {
+        #if DEBUG
+        // Launch-only visual QA override, like the display options in PiyakBankApp.
+        if ProcessInfo.processInfo.arguments.contains("--piyak-open-places") { return Set(PlaceUnlock.prices.keys) }
+        #endif
+        return PlaceUnlock.unlocked(in: transactions)
+    }
+    private var place: PiyakPlace {
+        let stored = PiyakPlace.stored(placeRaw)
+        return PiyakPlace.selectable.contains(stored) && stored.isOpen(unlockedPlaces) ? stored : .room
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 18) {
-                    header
+            GeometryReader { proxy in
+                ScrollView {
                     if horizontalSizeClass == .regular {
-                        HStack(alignment: .top, spacing: 22) {
-                            VStack(spacing: 18) { room; growth }
-                                .frame(maxWidth: .infinity)
-                            VStack(spacing: 18) {
-                                TimelineView(.periodic(from: .now, by: 1)) { earnings(at: $0.date) }
-                                payGlance
-                                shopLink
-                            }.frame(maxWidth: 340)
+                        VStack(spacing: 18) {
+                            header
+                            HStack(alignment: .top, spacing: 22) {
+                                VStack(spacing: 18) {
+                                    scenePanel(height: expanded ? 600 : 420, topInset: 0)
+                                        .clipShape(RoundedRectangle(cornerRadius: 32))
+                                    growth
+                                }.frame(maxWidth: .infinity)
+                                VStack(spacing: 18) {
+                                    TimelineView(.periodic(from: .now, by: 1)) { earnings(at: $0.date) }
+                                    payGlance
+                                    shopLink
+                                }.frame(maxWidth: 340)
+                            }
                         }
+                        .padding(.horizontal, 20).padding(.vertical, 16)
+                        .frame(maxWidth: 1080).frame(maxWidth: .infinity)
                     } else {
-                        room
-                        TimelineView(.periodic(from: .now, by: 1)) { earnings(at: $0.date) }
-                        payGlance
-                        growth
-                        shopLink
+                        VStack(spacing: 0) {
+                            scenePanel(height: panelHeight(proxy), topInset: proxy.safeAreaInsets.top)
+                                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34))
+                            VStack(spacing: 18) {
+                                TimelineView(.periodic(from: .now, by: 1)) { context in
+                                    if expanded { compactEarnings(at: context.date) } else { earnings(at: context.date) }
+                                }
+                                payGlance
+                                growth
+                                shopLink
+                            }
+                            .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 16)
+                        }
+                        .frame(maxWidth: 640).frame(maxWidth: .infinity)
                     }
                 }
-                .padding(.horizontal, 20).padding(.vertical, 16)
-                .frame(maxWidth: horizontalSizeClass == .regular ? 1080 : 640).frame(maxWidth: .infinity)
+                .ignoresSafeArea(.container, edges: horizontalSizeClass == .regular ? [] : .top)
             }
             .background(PB.C.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom, spacing: 0) { controls }
+            .sheet(isPresented: $showPlaces) {
+                PlacePickerSheet(selection: $placeRaw, unlocked: unlockedPlaces, balance: balance) { place in
+                    try session.economy.unlockPlace(place.rawValue)
+                }
+            }
             .sheet(isPresented: $showWage) {
                 WageEntrySheet(initialWage: session.preferredWage) { wage in
                     if session.perform({ try session.start(wage: wage) }) {
@@ -127,54 +162,132 @@ Button { router.tab = .decorate } label: {
         }
     }
 
-    private var room: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Label(activity,
-                      systemImage: paused ? "moon.zzz.fill" : "sparkles")
+    /// The 3D place fills the top of the screen; the stats ride on it like stickers.
+    private func panelHeight(_ proxy: GeometryProxy) -> CGFloat {
+        let top = proxy.safeAreaInsets.top
+        let full = proxy.size.height + top
+        // The side buttons start under the HUD row; all four must fit above the rounded bottom.
+        let controls = top + 70 + 4 * 44 + 3 * 10 + 16
+        if verticalSizeClass == .compact { return expanded ? max(controls, full * 0.92) : max(controls, full * 0.7) }
+        return expanded ? max(460, controls, full * 0.68) : max(controls, full * 0.44)
+    }
+
+    private var level: Int { max(1, earnedPoints / RewardPolicy.pointsPerLevel + 1) }
+    private var levelProgress: Double {
+        Double(max(0, earnedPoints % RewardPolicy.pointsPerLevel)) / Double(RewardPolicy.pointsPerLevel)
+    }
+
+    private func scenePanel(height: CGFloat, topInset: CGFloat) -> some View {
+        ZStack(alignment: .top) {
+            Group {
+                if place == .room {
+                    LinearGradient(colors: [Color(hex: 0xE5DCF5), Color(hex: 0xF7E7CB)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                } else {
+                    place.backdrop
+                }
+            }
+            CharacterComposite(isWorking: running && !paused,
+                               animateLife: roomAnimationsEnabled && !showWage && reward == nil && !confirmStop && !showPlaces,
+                               interactionID: interactionID, onInteract: playWithPiyak,
+                               onActivity: { activity = $0 }, place: place, expanded: expanded)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 10) {
+                    levelBadge
+                    Spacer(minLength: 8)
+                    PointBadge(amount: balance)
+                }
+                Label(activity, systemImage: paused ? "moon.zzz.fill" : "sparkles")
                     .font(.system(.footnote, design: .rounded, weight: .semibold))
                     .foregroundStyle(PB.C.ink)
-                Spacer()
-                Text("Lv. \(max(1, earnedPoints / RewardPolicy.pointsPerLevel + 1))")
-                    .font(.system(.caption, design: .rounded, weight: .heavy))
-                    .padding(.horizontal, 9).padding(.vertical, 6)
-                    .background(.white.opacity(0.8), in: Capsule()).foregroundStyle(PB.C.ink)
-            }.padding(.horizontal, 20).padding(.top, 18)
-            CharacterComposite(isWorking: running && !paused,
-                               animateLife: roomAnimationsEnabled && !showWage && reward == nil && !confirmStop,
-                               interactionID: interactionID, onInteract: playWithPiyak,
-                               onActivity: { activity = $0 })
-                .frame(height: verticalSizeClass == .compact ? 220 : (horizontalSizeClass == .regular ? 420 : 295))
-                .overlay(alignment: .bottomTrailing) {
-                    Button(action: playWithPiyak) {
-                        Label("놀아주기", systemImage: "hand.tap.fill")
-                            .font(.subheadline.bold()).foregroundStyle(PB.C.ink)
-                            .padding(.horizontal, 14).padding(.vertical, 11)
-                            .background(.white, in: Capsule())
-                            .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
-                    }
-                    .accessibilityLabel("삐약이와 놀아주기")
-                    .accessibilityHint("삐약이가 인사하거나 방 안의 가구와 소품으로 놀아요")
-                    .padding(16)
-                }
-                .overlay(alignment: .bottomLeading) {
-                    Button {
-                        roomAnimationsEnabled.toggle()
-                        activity = roomAnimationsEnabled ? "삐약이가 다시 움직여요" : "움직임을 잠시 쉬고 있어요"
-                    } label: {
-                        Image(systemName: roomAnimationsEnabled ? "pause.fill" : "play.fill")
-                            .font(.subheadline.bold()).foregroundStyle(PB.C.ink)
-                            .frame(width: 44, height: 44).background(.white.opacity(0.9), in: Circle())
-                    }
-                    .accessibilityLabel(roomAnimationsEnabled ? "삐약이 움직임 멈추기" : "삐약이 움직임 재생")
-                    .padding(16)
-                }
-            Text("삐약이를 톡 눌러서 함께 놀아요")
-                .font(.caption).foregroundStyle(PB.C.secondary)
-                .padding(.horizontal, 20).padding(.bottom, 14)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(.white.opacity(0.92), in: UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: 4,
+                                                                                  bottomTrailingRadius: 14, topTrailingRadius: 14))
+                    .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+                    .padding(.trailing, 70)
+                    .accessibilityLabel("삐약이 지금: \(activity)")
+            }
+            .padding(.horizontal, 16).padding(.top, topInset + 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            sideButtons
+                .padding(.trailing, 14).padding(.top, topInset + 70)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .background(LinearGradient(colors: [Color(hex: 0xE5DCF5), Color(hex: 0xF7E7CB)], startPoint: .topLeading, endPoint: .bottomTrailing))
-        .clipShape(RoundedRectangle(cornerRadius: 32))
+        .frame(height: height)
+        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86), value: expanded)
+    }
+
+    private var levelBadge: some View {
+        HStack(spacing: 8) {
+            Text("Lv. \(level)").font(.system(.caption, design: .rounded, weight: .heavy))
+            ProgressView(value: levelProgress).tint(PB.C.accent).frame(width: 64)
+        }
+        .foregroundStyle(PB.C.ink)
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(.white.opacity(0.92), in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("레벨 \(level), 다음 레벨까지 \(Int(((1 - levelProgress) * 100).rounded()))퍼센트")
+    }
+
+    private var sideButtons: some View {
+        VStack(spacing: 10) {
+            roundButton(expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                        label: expanded ? "\(place.title) 작게 보기" : "\(place.title) 크게 보기") { expanded.toggle() }
+            roundButton(place.symbol, label: "삐약이가 지낼 곳 고르기, 지금 \(place.title)") { showPlaces = true }
+            roundButton(roomAnimationsEnabled ? "pause.fill" : "play.fill",
+                        label: roomAnimationsEnabled ? "삐약이 움직임 멈추기" : "삐약이 움직임 재생") {
+                roomAnimationsEnabled.toggle()
+                activity = roomAnimationsEnabled ? "삐약이가 다시 움직여요" : "움직임을 잠시 쉬고 있어요"
+            }
+            roundButton("hand.tap.fill", label: "삐약이와 놀아주기", tint: PB.C.brandYellow, action: playWithPiyak)
+                .accessibilityHint(place == .room ? "삐약이가 인사하거나 방 안의 가구와 소품으로 놀아요" : "삐약이가 인사하거나 기뻐해요")
+        }
+    }
+
+    private func roundButton(_ symbol: String, label: String, tint: Color = .white, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.subheadline.bold()).foregroundStyle(PB.C.ink)
+                .frame(width: 44, height: 44)
+                .background(tint.opacity(tint == .white ? 0.92 : 1), in: Circle())
+                .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
+        }
+        .accessibilityLabel(label)
+    }
+
+    /// The expanded panel leaves room for a short card; the full one stays in the small view.
+    private func compactEarnings(at date: Date) -> some View {
+        let seconds = EarningsCalculator.workingSeconds(session.snapshot.segments ?? [], until: date)
+        let today = session.snapshot.today(at: date).won
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(running ? (paused ? "쉬는 중 · 휴식 제외" : "근무 중 · 휴식 제외") : "오늘의 예상 수익")
+                        .font(.caption.bold()).foregroundStyle(running ? PB.C.accent : PB.C.secondary)
+                    Text(running ? Self.clock(seconds) : today)
+                        .font(.system(size: 34, weight: .heavy, design: .rounded))
+                        .monospacedDigit().foregroundStyle(PB.C.textBrown)
+                        .minimumScaleFactor(0.6).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if running {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("오늘 예상").font(.caption.bold()).foregroundStyle(PB.C.secondary)
+                        Text(today).font(.system(.title3, design: .rounded, weight: .heavy)).monospacedDigit()
+                            .foregroundStyle(PB.C.textBrown).minimumScaleFactor(0.6).lineLimit(1)
+                        Text("이번 근무 \(session.snapshot.amount(at: date).won)").font(.caption2).foregroundStyle(PB.C.secondary)
+                    }
+                }
+            }
+            Text("세전 단순 추정치 · 실제 급여와 다를 수 있어요")
+                .font(.caption2).foregroundStyle(PB.C.secondary)
+        }
+        .gameCard()
+        .accessibilityElement(children: .combine)
+    }
+
+    private static func clock(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds))
+        return String(format: "%d:%02d:%02d", total / 3600, total % 3600 / 60, total % 60)
     }
 
     private func playWithPiyak() {
@@ -304,6 +417,89 @@ Button { router.tab = .decorate } label: {
         }
         .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 14)
         .frame(maxWidth: 640).frame(maxWidth: .infinity).background(PB.C.bg.opacity(0.96))
+    }
+}
+
+struct PlacePickerSheet: View {
+    @Binding var selection: String
+    let unlocked: Set<String>
+    let balance: Int
+    let unlock: (PiyakPlace) throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var asking: PiyakPlace?
+    @State private var notice: (title: String, message: String)?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(PiyakPlace.selectable) { place in
+                        let open = place.isOpen(unlocked)
+                        let selected = open && PiyakPlace.stored(selection) == place
+                        Button { choose(place, open: open) } label: { row(place, open: open, selected: selected) }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityHint(open ? "" : "\((place.price ?? 0).points)로 열 수 있어요")
+                    }
+                } header: {
+                    Text("보유 포인트 \(balance.points)")
+                } footer: {
+                    Text("한 번 연 곳은 계속 갈 수 있어요. 바깥에는 삐약이가 입은 옷·모자·안경·목 장식이 함께 나가요. 방 가구와 소품은 우리 방에서 보여요.")
+                }
+            }
+            .navigationTitle("삐약이가 지낼 곳").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("닫기") { dismiss() } } }
+            .confirmationDialog(asking.map { "\($0.title) 열기" } ?? "",
+                                isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                                titleVisibility: .visible, presenting: asking) { place in
+                Button("\((place.price ?? 0).points)로 열고 가기") { open(place) }
+                Button("취소", role: .cancel) {}
+            } message: { place in
+                Text("지금 \(balance.points)가 있어요. 열고 나면 \((balance - (place.price ?? 0)).points)가 남아요.")
+            }
+            .alert(notice?.title ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+                Button("확인") { notice = nil }
+            } message: { Text(notice?.message ?? "") }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func row(_ place: PiyakPlace, open: Bool, selected: Bool) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: place.symbol).font(.title3).foregroundStyle(PB.C.ink)
+                .frame(width: 46, height: 46).background(place.backdrop, in: RoundedRectangle(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(place.title).font(.headline).foregroundStyle(PB.C.textBrown)
+                Text(place.summary).font(.caption).foregroundStyle(PB.C.secondary)
+            }
+            Spacer(minLength: 8)
+            if selected {
+                Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(PB.C.accent)
+            } else if !open, let price = place.price {
+                Label(price.points, systemImage: "lock.fill")
+                    .font(.system(.caption, design: .rounded, weight: .bold)).monospacedDigit()
+                    .foregroundStyle(PB.C.ink).padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(PB.C.brandYellow.opacity(balance >= price ? 1 : 0.45), in: Capsule())
+            }
+        }.contentShape(Rectangle())
+    }
+
+    private func choose(_ place: PiyakPlace, open: Bool) {
+        if open { selection = place.rawValue; dismiss(); return }
+        guard let price = place.price else { return }
+        if balance >= price { asking = place; return }
+        notice = ("포인트가 조금 부족해요",
+                  "\(place.title)은 \(price.points)로 열 수 있어요. \((price - balance).points) 더 모으면 돼요. 휴식을 뺀 타이머 10분마다 100P를 받아요.")
+    }
+
+    private func open(_ place: PiyakPlace) {
+        do {
+            try unlock(place)
+            selection = place.rawValue
+            dismiss()
+        } catch {
+            notice = ("열지 못했어요", error.localizedDescription)
+        }
     }
 }
 

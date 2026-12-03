@@ -149,6 +149,17 @@ final class ServiceHolder: ObservableObject {
             let economy = EconomyStore(context: context)
             try economy.migrateRewardsIfNeeded()
             try economy.seedIfNeeded()
+            #if DEBUG && targetEnvironment(simulator)
+            // Launch-only QA: try place unlocking in the simulator without hours of timer work.
+            if ProcessInfo.processInfo.arguments.contains("--piyak-test-points") {
+                let balance = try economy.balance()
+                if balance < 15_000 {
+                    try economy.transaction {
+                        context.insert(PointTransaction(amount: 15_000 - balance, kind: .adjust, note: "시뮬레이터 테스트 포인트"))
+                    }
+                }
+            }
+            #endif
             let controller = SessionController(context: context, economy: economy, scheduler: NotificationScheduler(), beforeReset: {
                 guard let storeURL = context.container.configurations.first?.url else { throw StoreMigration.Failure.incompleteStore }
                 try StoreMigration.removeLegacyCopies(

@@ -1,0 +1,64 @@
+import SwiftUI
+
+/// Where the chick spends the home screen. The room keeps every decoration;
+/// outdoor places only carry what the chick wears.
+enum PiyakPlace: String, CaseIterable, Identifiable {
+    case room, street, farm, roof, camp
+
+    static let storageKey = "piyak_place"
+    static let expandedKey = "home_scene_expanded"
+
+    var id: String { rawValue }
+    var isOutdoor: Bool { self != .room }
+
+    var title: String {
+        switch self {
+        case .room: "우리 방"
+        case .street: "상점가 골목"
+        case .farm: "텃밭 농장"
+        case .roof: "옥상 정원"
+        case .camp: "숲속 캠핑장"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .room: "꾸민 가구와 소품이 모두 보여요"
+        case .street: "카페, 빵집, 자판기 앞을 산책해요"
+        case .farm: "채소에 물을 주고 토마토를 살펴요"
+        case .roof: "노을 지는 옥상에서 바람을 쐬어요"
+        case .camp: "모닥불 옆에서 쉬고 텐트를 들여다봐요"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .room: "house.fill"
+        case .street: "storefront.fill"
+        case .farm: "carrot.fill"
+        case .roof: "building.2.fill"
+        case .camp: "tent.fill"
+        }
+    }
+
+    /// Shown behind the 3D view while it loads and around rounded corners.
+    var backdrop: Color {
+        switch self {
+        case .room: Color(hex: 0xEDE3F2)
+        case .street: Color(hex: 0xC4E4FF)
+        case .farm: Color(hex: 0xBFE6A8)
+        case .roof: Color(hex: 0xF8CBBE)
+        case .camp: Color(hex: 0xA98FD0)
+        }
+    }
+
+    /// Every place shown in the picker.
+    static let selectable: [PiyakPlace] = PiyakPlace.allCases
+
+    /// Points to open the place once; nil means it is free (room and street).
+    var price: Int? { PlaceUnlock.prices[rawValue] }
+    var isFree: Bool { price == nil }
+    func isOpen(_ unlocked: Set<String>) -> Bool { isFree || unlocked.contains(rawValue) }
+
+    static func stored(_ raw: String) -> PiyakPlace { PiyakPlace(rawValue: raw) ?? .room }
+}
