@@ -12,6 +12,7 @@ let package = Package(
             "PrivacyInfo.xcprivacy", "Shared/DesignTokens.swift"
         ], sources: ["Shared/AppConfig.swift", "Shared/EarningsCalculator.swift", "Shared/Economy.swift", "Shared/PiyakActivityPlan.swift", "Shared/RewardPolicy.swift", "Shared/RewardTracking.swift",
                      "Shared/StoreMigration.swift", "Shared/ReminderScheduling.swift", "Shared/WatchState.swift",
+                     "Shared/PayEstimates.swift", "Shared/Milestones.swift",
                      "Services/WorkSession.swift", "Services/SessionController.swift"]),
         .testTarget(name: "PiyakCoreTests", dependencies: ["PiyakCore"], path: "Tests/PiyakCoreTests")
     ],

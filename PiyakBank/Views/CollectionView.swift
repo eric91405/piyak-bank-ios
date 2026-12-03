@@ -1,0 +1,140 @@
+import SwiftUI
+import SwiftData
+
+/// 모은 아이템 도감과 근무 목표 배지. 배지는 기록만 할 뿐 포인트를 주지 않는다.
+struct CollectionView: View {
+    @Query(sort: \CatalogItem.price) private var catalog: [CatalogItem]
+    @Query private var owned: [OwnedItem]
+    @Query private var transactions: [PointTransaction]
+    @Query private var records: [WorkSession]
+    @AppStorage(PaySettings.kFirstWeekday, store: AppConfig.shared) private var firstWeekday = PayEstimates.defaultFirstWeekday
+    @State private var tab = Tab.badges
+
+    enum Tab: Hashable { case badges, items }
+
+    static let slotOrder: [DecorSlot] = [.bodyFront, .headTop, .eyes, .neck, .bg, .wallDeco, .bigFurniture, .floorProp, .rug]
+
+    private var ownedIDs: Set<String> { Set(owned.map(\.catalogId)) }
+
+    private var stats: WorkStats {
+        var stats = WorkStats.make(records: records.map { ($0.segments, $0.isActive) }, now: .now, firstWeekday: firstWeekday)
+        stats.earnedPoints = transactions.filter { $0.kind == .accrual }.reduce(0) { $0 + $1.amount }
+        stats.catalogItems = catalog.count
+        stats.ownedItems = catalog.filter { ownedIDs.contains($0.id) }.count
+        return stats
+    }
+
+    var body: some View {
+        let stats = stats
+        let badges = Milestone.allCases.filter { $0.isDone(stats) }.count
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    summary("배지", value: badges, total: Milestone.allCases.count, symbol: "rosette")
+                    summary("도감", value: stats.ownedItems, total: max(1, stats.catalogItems), symbol: "books.vertical.fill")
+                }
+                Picker("보기", selection: $tab) {
+                    Text("근무 배지").tag(Tab.badges)
+                    Text("아이템 도감").tag(Tab.items)
+                }.pickerStyle(.segmented)
+                if tab == .badges { badgeList(stats) } else { itemBook }
+                Text("배지는 기록을 기념할 뿐 포인트를 주지 않아요. 근무 시간에는 직접 추가한 기록도 들어가요.")
+                    .font(.caption).foregroundStyle(PB.C.secondary)
+            }
+            .padding(20).frame(maxWidth: 720).frame(maxWidth: .infinity)
+        }
+        .background(PB.C.bg.ignoresSafeArea()).foregroundStyle(PB.C.textBrown)
+        .navigationTitle("도감과 배지").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func summary(_ title: String, value: Int, total: Int, symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: symbol).font(.subheadline.bold()).foregroundStyle(PB.C.accent)
+            Text("\(value) / \(total)").font(.system(.title2, design: .rounded, weight: .heavy)).monospacedDigit()
+            ProgressView(value: Double(value), total: Double(total)).tint(PB.C.accent)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .gameCard()
+        .accessibilityElement(children: .combine)
+    }
+
+    private func badgeList(_ stats: WorkStats) -> some View {
+        VStack(spacing: 12) {
+            ForEach(Milestone.allCases) { milestone in
+                let done = milestone.isDone(stats)
+                let progress = milestone.progress(stats)
+                HStack(spacing: 14) {
+                    Image(systemName: milestone.symbol).font(.title3)
+                        .foregroundStyle(done ? PB.C.ink : PB.C.secondary)
+                        .frame(width: 48, height: 48)
+                        .background(done ? PB.C.brandYellow : PB.C.bg, in: Circle())
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(milestone.title).font(.subheadline.bold())
+                            if done {
+                                Image(systemName: "checkmark.seal.fill").foregroundStyle(PB.C.accent).font(.caption)
+                            }
+                        }
+                        Text(milestone.detail).font(.caption).foregroundStyle(PB.C.secondary)
+                        if !done {
+                            ProgressView(value: milestone.ratio(stats)).tint(PB.C.accent)
+                            Text(progressText(milestone, progress)).font(.caption2).foregroundStyle(PB.C.secondary).monospacedDigit()
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .gameCard()
+                .opacity(done ? 1 : 0.92)
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(done ? "받음" : progressText(milestone, progress))
+            }
+        }
+    }
+
+    private func progressText(_ milestone: Milestone, _ progress: (value: Int, target: Int)) -> String {
+        switch milestone {
+        case .level5, .level10: "지금 Lv.\(progress.value) / 목표 Lv.\(progress.target)"
+        default: "\(min(progress.value, progress.target)) / \(progress.target)\(milestone.unit)"
+        }
+    }
+
+    private var itemBook: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(Self.slotOrder, id: \.self) { slot in
+                let items = catalog.filter { $0.slot == slot }
+                if !items.isEmpty {
+                    let count = items.filter { ownedIDs.contains($0.id) }.count
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Label(slot.title, systemImage: slot.symbol).font(.headline)
+                            Spacer()
+                            Text("\(count) / \(items.count)").font(.subheadline.bold()).monospacedDigit()
+                                .foregroundStyle(count == items.count ? PB.C.accent : PB.C.secondary)
+                        }
+                        LazyVGrid(columns: [.init(.adaptive(minimum: 76), spacing: 10)], spacing: 10) {
+                            ForEach(items) { item in
+                                let has = ownedIDs.contains(item.id)
+                                VStack(spacing: 4) {
+                                    Image("thumb_" + assetName(item.id)).resizable().scaledToFit()
+                                        .frame(height: 56)
+                                        .saturation(has ? 1 : 0).opacity(has ? 1 : 0.35)
+                                        .overlay(alignment: .topTrailing) {
+                                            if !has { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(PB.C.secondary) }
+                                        }
+                                    Text(has ? item.displayName : item.price.points)
+                                        .font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+                                        .foregroundStyle(has ? PB.C.textBrown : PB.C.secondary)
+                                }
+                                .padding(8).frame(maxWidth: .infinity)
+                                .background(PB.C.bg.opacity(0.65), in: RoundedRectangle(cornerRadius: 14))
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(has ? "\(item.displayName), 모음" : "아직 모으지 않은 아이템, \(item.price.points)")
+                            }
+                        }
+                    }.gameCard()
+                }
+            }
+        }
+    }
+}

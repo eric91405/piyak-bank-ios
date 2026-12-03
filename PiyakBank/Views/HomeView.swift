@@ -7,6 +7,10 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Query private var transactions: [PointTransaction]
+    @Query private var records: [WorkSession]
+    @Query private var catalog: [CatalogItem]
+    @Query private var owned: [OwnedItem]
+    @AppStorage(PaySettings.kFirstWeekday, store: AppConfig.shared) private var firstWeekday = PayEstimates.defaultFirstWeekday
     @State private var showWage = false
     @State private var confirmStop = false
     @State private var stopSessionID: String?
@@ -32,12 +36,14 @@ struct HomeView: View {
                                 .frame(maxWidth: .infinity)
                             VStack(spacing: 18) {
                                 TimelineView(.periodic(from: .now, by: 1)) { earnings(at: $0.date) }
+                                payGlance
                                 shopLink
                             }.frame(maxWidth: 340)
                         }
                     } else {
                         room
                         TimelineView(.periodic(from: .now, by: 1)) { earnings(at: $0.date) }
+                        payGlance
                         growth
                         shopLink
                     }
@@ -72,6 +78,25 @@ struct HomeView: View {
             .sensoryFeedback(.success, trigger: reward?.sessionID)
             .sensoryFeedback(.selection, trigger: interactionID)
         }
+    }
+
+    private var payGlance: some View {
+        Button { router.tab = .history } label: {
+            PaySettingsReader { settings in
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    PayGlanceRow(insights: PayInsights(records: records, settings: settings, now: context.date), now: context.date)
+                }
+            }
+        }.buttonStyle(.plain)
+    }
+
+    private var nextMilestone: (milestone: Milestone, stats: WorkStats)? {
+        var stats = WorkStats.make(records: records.map { ($0.segments, $0.isActive) }, now: .now, firstWeekday: firstWeekday)
+        stats.earnedPoints = earnedPoints
+        let ownedIDs = Set(owned.map(\.catalogId))
+        stats.catalogItems = catalog.count
+        stats.ownedItems = catalog.filter { ownedIDs.contains($0.id) }.count
+        return Milestone.next(stats).map { ($0, stats) }
     }
 
     private var shopLink: some View {
@@ -232,7 +257,8 @@ Button { router.tab = .decorate } label: {
         Label("\(Int(seconds) / 3600)시간 \(Int(seconds) % 3600 / 60)분 · 휴식 제외", systemImage: "clock")
     }
     private var growth: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let next = nextMilestone
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("삐약이의 성장 노트", systemImage: "leaf.fill").font(.subheadline.bold())
                 Spacer()
@@ -242,6 +268,25 @@ Button { router.tab = .decorate } label: {
             ProgressView(value: Double(max(0, earnedPoints % RewardPolicy.pointsPerLevel)), total: Double(RewardPolicy.pointsPerLevel)).tint(PB.C.accent)
             Text("타이머 보상 4,800P를 모을 때마다 한 레벨씩 자라요. 하루 한도 안에서 인정된 근무 8시간에 해당해요. 포인트를 써도 레벨은 유지돼요.")
                 .font(.caption).foregroundStyle(PB.C.secondary)
+            Divider()
+            NavigationLink { CollectionView() } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: next?.milestone.symbol ?? "rosette").foregroundStyle(PB.C.accent)
+                        .frame(width: 30, height: 30).background(PB.C.accent.opacity(0.1), in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let next {
+                            Text("다음 배지 · \(next.milestone.title)").font(.caption.bold())
+                            Text(next.milestone.detail).font(.caption2).foregroundStyle(PB.C.secondary)
+                        } else {
+                            Text("모든 배지를 모았어요").font(.caption.bold())
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Text("도감").font(.caption.bold()).foregroundStyle(PB.C.accent)
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PB.C.secondary)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            .accessibilityHint("도감과 배지를 열어요")
         }.foregroundStyle(PB.C.textBrown).gameCard()
     }
     private var controls: some View {

@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import UserNotifications
 import UniformTypeIdentifiers
+import AppIntents
 
 struct SettingsView: View {
     @Query private var transactions: [PointTransaction]
@@ -24,7 +25,10 @@ struct SettingsView: View {
                 }
                 Section("나의 설정") {
                     NavigationLink { WorkSettingsView() } label: {
-                        SettingsMenuLabel("근무 설정", detail: "시급 · 알림", symbol: "clock")
+                        SettingsMenuLabel("근무 설정", detail: "시급 · 알림 · 잠금화면", symbol: "clock")
+                    }
+                    NavigationLink { PaySettingsView() } label: {
+                        SettingsMenuLabel("급여 계산", detail: "주휴수당 · 월급날 · 목표", symbol: "wonsign.circle")
                     }
                     NavigationLink { RewardGuideView() } label: {
                         SettingsMenuLabel("꾸미기 보상", detail: "적립 기준 · 레벨", symbol: "sparkles")
@@ -82,6 +86,8 @@ private struct WorkSettingsView: View {
     @Environment(\.scenePhase) private var phase
     @State private var showWage = false
     @State private var notificationStatus = "확인 중"
+    @State private var liveActivityEnabled = WorkActivityManager.shared.isEnabled
+    @State private var liveActivitySystemAllowed = true
 
     var body: some View {
         Form {
@@ -110,6 +116,23 @@ private struct WorkSettingsView: View {
             } header: { Text("알림") } footer: {
                 Text("근무 중 최대 24시간 앞까지 예약해요. 집중 모드와 시스템 설정에 따라 늦게 도착할 수 있어요.")
             }
+            Section {
+                Toggle("잠금화면에 근무 표시", isOn: Binding(get: { liveActivityEnabled }, set: { value in
+                    liveActivityEnabled = value
+                    WorkActivityManager.shared.isEnabled = value
+                    WorkActivityManager.shared.sync(session.snapshot)
+                }))
+                if !liveActivitySystemAllowed {
+                    Text("시스템 설정에서 삐약뱅크의 ‘실시간 현황’이 꺼져 있어요.").font(.caption).foregroundStyle(.secondary)
+                }
+            } header: { Text("잠금화면 · 다이나믹 아일랜드") } footer: {
+                Text("근무 중에는 휴식을 뺀 근무 시간과 시급, 잠깐 쉬기·근무 마치기 버튼을 보여 줘요. 근무 마치기는 잠금을 해제해야 실행돼요.")
+            }
+            Section {
+                ShortcutsLink()
+            } header: { Text("Siri와 단축어") } footer: {
+                Text("‘삐약뱅크 출근’, ‘삐약뱅크 잠깐 쉬기’, ‘삐약뱅크 퇴근’처럼 말하거나 단축어·제어 센터에 넣어 앱을 열지 않고 기록해요. 시작할 때는 기본 시급을 써요.")
+            }
         }
         .navigationTitle("근무 설정").navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden).background(PB.C.bg)
@@ -117,6 +140,7 @@ private struct WorkSettingsView: View {
         .onChange(of: phase) { _, value in
             if value == .active { Task { await refreshPermission() } }
         }
+        .onAppear { liveActivitySystemAllowed = WorkActivityManager.shared.systemAllowsActivities }
         .sheet(isPresented: $showWage) {
             NavigationStack {
                 WagePreferenceView(wage: session.preferredWage) { value in

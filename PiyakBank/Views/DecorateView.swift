@@ -85,6 +85,11 @@ struct DecorateView: View {
             }
             .background(PB.C.bg.ignoresSafeArea()).foregroundStyle(PB.C.textBrown)
             .navigationTitle("꾸미기").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink { CollectionView() } label: { Label("도감", systemImage: "books.vertical.fill") }
+                }
+            }
             .sheet(item: $selected) { item in
                 ItemDetailSheet(item: item, equipped: equipped, balance: balance, isOwned: owns(item.id))
                     .environmentObject(session)

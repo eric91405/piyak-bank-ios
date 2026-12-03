@@ -38,6 +38,12 @@ struct HistoryView: View {
                         Text("이번에 선택한 달의 예상 수익 · 진행 중인 근무 포함")
                             .font(.caption).foregroundStyle(PB.C.secondary)
                     }.gameCard()
+                    PaySettingsReader { settings in
+                        TimelineView(.periodic(from: .now, by: 60)) { context in
+                            PayInsightCards(insights: PayInsights(records: records, settings: settings, now: context.date),
+                                            now: context.date)
+                        }
+                    }
                     EarningsCalendar(selectedDate: $selectedDate)
                     HStack {
                         Text(selectedDate, format: .dateTime.month().day().weekday().locale(Locale(identifier: "ko_KR")))

@@ -5,10 +5,16 @@ import Combine
 
 @main
 struct PiyakBankApp: App {
-    @StateObject private var persistence = AppPersistence()
+    // 위젯·Siri·잠금화면 버튼이 앱 화면 없이 깨워도 같은 저장소와 근무 서비스를 쓰도록 공유한다.
+    @StateObject private var persistence = AppPersistence.shared
     @StateObject private var router = AppRouter()
-    @StateObject private var services = ServiceHolder()
-    init() { UNUserNotificationCenter.current().delegate = NotificationDelegate.shared }
+    @StateObject private var services = ServiceHolder.shared
+    init() {
+        UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
+        WorkIntentRunner.handler = { action, expected in
+            try await ServiceHolder.shared.perform(action, expectedSessionID: expected)
+        }
+    }
     var body: some Scene {
         WindowGroup {
             Group {
@@ -35,6 +41,7 @@ struct PiyakBankApp: App {
 
 @MainActor
 final class AppPersistence: ObservableObject {
+    static let shared = AppPersistence()
     @Published var container: ModelContainer?
     init() { load() }
     func load() {
@@ -128,11 +135,13 @@ struct RootView: View {
 
 @MainActor
 final class ServiceHolder: ObservableObject {
+    static let shared = ServiceHolder()
     @Published var session: SessionController?
     @Published var error: String?
     private var watch: WatchSync?
     private var bridge: WatchBridge?
     private var equipmentObserver: AnyCancellable?
+    private var snapshotObserver: AnyCancellable?
 
     func bootstrap(context: ModelContext) {
         guard session == nil else { return }
@@ -159,6 +168,16 @@ final class ServiceHolder: ObservableObject {
             controller.syncDelegate = bridge
             self.session = controller
             self.error = nil
+            WorkActivityManager.shared.savedSegments = { id in
+                var descriptor = FetchDescriptor<WorkSession>(predicate: #Predicate { $0.id == id && $0.isActive == false })
+                descriptor.fetchLimit = 1
+                return (try? context.fetch(descriptor))?.first?.segments
+            }
+            // 복구가 끝난 상태부터 구독한다. 첫 값이 빈 상태면 남아 있던 라이브 액티비티를 잘못 끝낼 수 있다.
+            snapshotObserver = controller.$snapshot
+                .removeDuplicates { $0.isRunning == $1.isRunning && $0.isPaused == $1.isPaused
+                    && $0.sessionId == $1.sessionId && $0.segments == $1.segments }
+                .sink { WorkActivityManager.shared.sync($0) }
             equipmentObserver = NotificationCenter.default.publisher(for: .piyakEquippedChanged)
                 .sink { [weak self] _ in Task { @MainActor in self?.refreshEquipment() } }
             try watch.send(equipped: economy.equippedMap())
@@ -171,6 +190,44 @@ final class ServiceHolder: ObservableObject {
     func refresh() {
         session?.refresh()
         refreshEquipment()
+        // 백그라운드에서 시작된 근무(워치 등)는 그때 라이브 액티비티를 띄우지 못했으니 앱을 열 때 맞춘다.
+        if let session { WorkActivityManager.shared.sync(session.snapshot) }
+    }
+
+    /// 위젯·Siri·잠금화면 버튼에서 온 동작. 앱 화면이 없어도 저장소를 열어 같은 규칙으로 처리한다.
+    func perform(_ action: WorkIntentAction, expectedSessionID: String?) async throws -> WorkIntentOutcome {
+        if session == nil, let container = AppPersistence.shared.container {
+            bootstrap(context: container.mainContext)
+        }
+        guard let session else { throw WorkIntentError.appUnavailable }
+        guard UserDefaults.standard.bool(forKey: "did_onboard") else { throw WorkIntentError.onboarding }
+        // 앱이 오래 멈춰 있었을 수 있으니 저장소 기준으로 현재 근무를 다시 읽는다.
+        try session.recoverIfNeeded()
+        let running = session.current?.isActive == true
+        let paused = running && session.current?.currentWage == 0
+        switch action {
+        case .start:
+            guard !running else { return WorkIntentOutcome(message: "이미 근무 중이에요.") }
+            try session.start()
+            return WorkIntentOutcome(message: "근무를 시작했어요. 시급 \(session.preferredWage.won)으로 계산해요.")
+        case .pause:
+            guard running else { throw WorkIntentError.notWorking }
+            guard !paused else { return WorkIntentOutcome(message: "이미 쉬는 중이에요.") }
+            try session.pause()
+            return WorkIntentOutcome(message: "잠깐 쉬어요. 휴식 시간은 무급으로 계산해요.")
+        case .resume:
+            guard running else { throw WorkIntentError.notWorking }
+            guard paused else { return WorkIntentOutcome(message: "이미 근무 중이에요.") }
+            try session.resume()
+            return WorkIntentOutcome(message: "다시 일을 시작했어요.")
+        case .stop:
+            guard let current = session.current, current.isActive else { throw WorkIntentError.notWorking }
+            if let expectedSessionID, expectedSessionID != current.id { throw WorkIntentError.changed }
+            let settlement = try session.stop(expectedSessionID: current.id)
+            return WorkIntentOutcome(message: settlement.points > 0
+                ? "근무를 저장하고 \(settlement.points.points)를 적립했어요."
+                : "근무를 저장했어요.")
+        }
     }
     func checkpointRewards() {
         session?.perform { try session?.checkpointRewards() }
