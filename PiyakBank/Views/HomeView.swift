@@ -22,7 +22,15 @@ struct HomeView: View {
     @AppStorage(PiyakPlace.storageKey) private var placeRaw = PiyakPlace.room.rawValue
     @AppStorage(PiyakPlace.expandedKey) private var expanded = false
     @State private var showPlaces = false
+    @State private var showTalk = false
+    @State private var canTalk = false
+    @State private var talk: PiyakTalkRequest?
+    @State private var talkSequence: UInt64 = 0
+    @State private var talkTask: Task<Void, Never>?
+    /// While the model thinks, the walk keeps going but must not replace "생각하는 중".
+    @State private var thinking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     private var balance: Int { transactions.filter { $0.kind != .legacy }.reduce(0) { $0 + $1.amount } }
     private var earnedPoints: Int { transactions.filter { $0.kind == .accrual }.reduce(0) { $0 + $1.amount } }
@@ -89,6 +97,14 @@ struct HomeView: View {
                     try session.economy.unlockPlace(place.rawValue)
                 }
             }
+            .sheet(isPresented: $showTalk) {
+                PiyakTalkSheet(onSend: send)
+            }
+            // Apple Intelligence or its Korean support can be turned on while the app is open.
+            .task { canTalk = PiyakTalkModel.isAvailable }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { canTalk = PiyakTalkModel.isAvailable }
+            }
             .sheet(isPresented: $showWage) {
                 WageEntrySheet(initialWage: session.preferredWage) { wage in
                     if session.perform({ try session.start(wage: wage) }) {
@@ -112,6 +128,7 @@ struct HomeView: View {
             }
             .sensoryFeedback(.success, trigger: reward?.sessionID)
             .sensoryFeedback(.selection, trigger: interactionID)
+            .sensoryFeedback(.selection, trigger: talk?.id)
         }
     }
 
@@ -166,8 +183,9 @@ Button { router.tab = .decorate } label: {
     private func panelHeight(_ proxy: GeometryProxy) -> CGFloat {
         let top = proxy.safeAreaInsets.top
         let full = proxy.size.height + top
-        // The side buttons start under the HUD row; all four must fit above the rounded bottom.
-        let controls = top + 70 + 4 * 44 + 3 * 10 + 16
+        // The side buttons start under the HUD row; all of them must fit above the rounded bottom.
+        let buttons: CGFloat = canTalk ? 5 : 4
+        let controls = top + 70 + buttons * 44 + (buttons - 1) * 10 + 16
         if verticalSizeClass == .compact { return expanded ? max(controls, full * 0.92) : max(controls, full * 0.7) }
         return expanded ? max(460, controls, full * 0.68) : max(controls, full * 0.44)
     }
@@ -188,8 +206,11 @@ Button { router.tab = .decorate } label: {
             }
             CharacterComposite(isWorking: running && !paused,
                                animateLife: roomAnimationsEnabled && !showWage && reward == nil && !confirmStop && !showPlaces,
-                               interactionID: interactionID, onInteract: playWithPiyak,
-                               onActivity: { activity = $0 }, place: place, expanded: expanded)
+                               interactionID: interactionID, onInteract: playWithPiyak, talk: talk,
+                               onActivity: { if !thinking { activity = $0 } }, place: place, expanded: expanded)
+                // The room is wider than tall: in the tall panel it sits below the HUD row
+                // instead of floating in the middle with empty floor space underneath.
+                .padding(.top, place == .room && expanded ? topInset + 56 : 0)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center, spacing: 10) {
                     levelBadge
@@ -240,6 +261,10 @@ Button { router.tab = .decorate } label: {
             }
             roundButton("hand.tap.fill", label: "삐약이와 놀아주기", tint: PB.C.brandYellow, action: playWithPiyak)
                 .accessibilityHint(place == .room ? "삐약이가 인사하거나 방 안의 가구와 소품으로 놀아요" : "삐약이가 인사하거나 기뻐해요")
+            if canTalk {
+                roundButton("bubble.left.fill", label: "삐약이에게 말 걸기") { showTalk = true }
+                    .accessibilityHint("춤춰 줘, 오늘 힘들었어처럼 말하면 삐약이가 행동으로 답해요")
+            }
         }
     }
 
@@ -288,6 +313,30 @@ Button { router.tab = .decorate } label: {
     private static func clock(_ seconds: TimeInterval) -> String {
         let total = max(0, Int(seconds))
         return String(format: "%d:%02d:%02d", total / 3600, total % 3600 / 60, total % 60)
+    }
+
+    /// Common phrases answer at once; anything else asks the on-device model,
+    /// which falls back to a kind greeting when it cannot tell.
+    private func send(_ text: String) {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        showTalk = false
+        talkTask?.cancel()
+        if let action = PiyakTalk.match(words) { answer(action); return }
+        activity = "삐약이가 생각하는 중…"
+        thinking = true
+        talkTask = Task { @MainActor in
+            let action = await PiyakTalkModel.choose(words)
+            guard !Task.isCancelled else { return }
+            answer(action)
+        }
+    }
+
+    private func answer(_ action: PiyakTalkAction?) {
+        thinking = false
+        let reply = PiyakTalk.reply(to: action, sequence: talkSequence)
+        talkSequence &+= 1
+        talk = PiyakTalkRequest(id: (talk?.id ?? 0) &+ 1, action: reply.action, line: reply.line)
     }
 
     private func playWithPiyak() {

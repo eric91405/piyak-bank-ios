@@ -9,6 +9,8 @@ struct PiyakRoomPoint: Equatable, Sendable {
 
 enum PiyakActivity: String, Sendable {
     case greet, celebrate, lookAround, stretch, water, read, work, piano, rest, watch, pet, play, inspect, tidy
+    // Only on request (말 걸기); never part of the routine walk.
+    case dance, comfort, nap
 
     var title: String {
         switch self {
@@ -26,6 +28,9 @@ enum PiyakActivity: String, Sendable {
         case .play: "장난감을 가지고 노는 중"
         case .inspect: "새로운 소품을 살펴보는 중"
         case .tidy: "내 물건을 가지런히 정리하는 중"
+        case .dance: "신나게 춤추는 중"
+        case .comfort: "토닥토닥 위로하는 중"
+        case .nap: "꾸벅꾸벅 조는 중"
         }
     }
 }
@@ -92,6 +97,30 @@ enum PiyakActivityPlan {
                 return choice
             }
         return choices[Int(sequence % UInt64(choices.count))]
+    }
+
+    /// A spoken request. Water, read and nap use the matching equipped object
+    /// (plant, bookshelf or desk, sofa) at the same contact point as the walk;
+    /// everything else, or a request with no such object, plays where the chick stands.
+    static func request(_ activity: PiyakActivity, equipped: [String: String], working: Bool,
+                        at point: PiyakRoomPoint) -> PiyakRoomVisit {
+        let object: PiyakActivity? = switch activity {
+        case .water, .read: activity
+        case .nap: .rest
+        default: nil
+        }
+        if let object, var visit = itinerary(equipped: equipped, working: working).first(where: { $0.activity == object }) {
+            visit.duration = object == .rest ? 6 : 5
+            return visit
+        }
+        let seconds: TimeInterval = switch activity {
+        case .greet: 2.4
+        case .celebrate: 2.8
+        case .nap: 6
+        case .read, .water: 5
+        default: 4.2
+        }
+        return visit(activity, point, facing: .init(x: 2, z: 6), seconds: seconds)
     }
 
     static func route(from start: PiyakRoomPoint, to end: PiyakRoomPoint) -> [PiyakRoomPoint] {

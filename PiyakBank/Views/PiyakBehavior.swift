@@ -30,6 +30,7 @@ final class PiyakBehavior {
     private let wateringCan: SCNNode
     private let drops: [SCNNode]
     private let notes: [SCNNode]
+    private let hearts: [SCNNode]
     // SwiftUI configures from the main thread while SceneKit samples actions on
     // its render thread. Pose changes and action generations must be serialized.
     private let stateLock = NSRecursiveLock()
@@ -71,6 +72,9 @@ final class PiyakBehavior {
             text.font = .systemFont(ofSize: 1, weight: .semibold); text.flatness = 0.15
             let node = Self.node(text, 0xB696DA); node.scale = SCNVector3(0.18, 0.18, 0.18)
             node.isHidden = true; scene.rootNode.addChildNode(node); return node
+        }
+        hearts = (0..<2).map { _ in
+            let heart = Self.makeHeart(); heart.isHidden = true; chick.addChildNode(heart); return heart
         }
     }
 
@@ -114,8 +118,52 @@ final class PiyakBehavior {
     @discardableResult
     func react() -> Bool {
         stateLock.lock(); defer { stateLock.unlock() }
+        guard var reaction = interrupt() else { return false }
+        let selected = PiyakActivityPlan.reaction(equipped: equipped, working: reaction.working,
+                                                  sequence: reactionSequence, at: reaction.start)
+        reactionSequence &+= 1
+        reactionActivity = selected.activity
+        if selected.activity != .greet && selected.activity != .celebrate {
+            // Acknowledge immediately where the chick is standing before the
+            // longer walk to an object. Never teleport across room furniture.
+            let hello = PiyakRoomVisit(activity: .greet, point: reaction.start,
+                                       facing: .init(x: 2, z: 6), duration: 1.4)
+            reaction.actions += visit(hello, token: reaction.token)
+        }
+        reaction.actions += travel(from: reaction.start, to: selected.point, working: reaction.working, token: reaction.token)
+        reaction.actions += visit(selected, token: reaction.token)
+        finish(reaction, at: selected.point)
+        return true
+    }
+
+    /// A spoken request (말 걸기): the same one-at-a-time rules as a touch, but the
+    /// activity and the chick's line come from the request. The line stays up
+    /// while the chick walks to the plant, bookshelf or sofa and while it acts.
+    @discardableResult
+    func respond(_ activity: PiyakActivity, saying line: String) -> Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        guard var reaction = interrupt() else { return false }
+        let selected = PiyakActivityPlan.request(activity, equipped: equipped, working: reaction.working, at: reaction.start)
+        reactionActivity = selected.activity
+        reaction.actions += travel(from: reaction.start, to: selected.point, working: reaction.working,
+                                   label: line, token: reaction.token)
+        reaction.actions += visit(selected, label: line, token: reaction.token)
+        finish(reaction, at: selected.point)
+        return true
+    }
+
+    private struct Reaction {
+        let working: Bool
+        let token: UInt64
+        let start: PiyakRoomPoint
+        var actions: [SCNAction]
+    }
+
+    /// Stops the routine for a reaction; first gets safely off the sofa if needed.
+    /// Call with the state lock held.
+    private func interrupt() -> Reaction? {
         guard let working, !isReacting, !scene.isPaused, !scene.rootNode.isPaused,
-              scene.rootNode.action(forKey: "piyak.life") != nil else { return false }
+              scene.rootNode.action(forKey: "piyak.life") != nil else { return nil }
         let floorPoint = dismountDestination ?? (activeVisit?.activity == .rest ? activeVisit?.point : nil)
         generation &+= 1
         let token = generation
@@ -132,19 +180,12 @@ final class PiyakBehavior {
         } else {
             dismountDestination = nil
         }
-        let selected = PiyakActivityPlan.reaction(equipped: equipped, working: working,
-                                                  sequence: reactionSequence, at: routeStart)
-        reactionSequence &+= 1
-        reactionActivity = selected.activity
-        if selected.activity != .greet && selected.activity != .celebrate {
-            // Acknowledge immediately where the chick is standing before the
-            // longer walk to an object. Never teleport across room furniture.
-            let hello = PiyakRoomVisit(activity: .greet, point: routeStart,
-                                       facing: .init(x: 2, z: 6), duration: 1.4)
-            actions += visit(hello, token: token)
-        }
-        actions += travel(from: routeStart, to: selected.point, working: working, token: token)
-        actions += visit(selected, token: token)
+        return Reaction(working: working, token: token, start: routeStart, actions: actions)
+    }
+
+    private func finish(_ reaction: Reaction, at end: PiyakRoomPoint) {
+        var actions = reaction.actions
+        let token = reaction.token
         // This scene-clock cooldown pauses with the view. Rapid taps cannot
         // queue another reaction while a pose or the final settling is active.
         actions.append(.wait(duration: 0.6))
@@ -152,9 +193,8 @@ final class PiyakBehavior {
             behavior.isReacting = false
             behavior.reactionActivity = nil
         })
-        actions += routine(from: selected.point, working: working, token: token)
+        actions += routine(from: end, working: reaction.working, token: token)
         scene.rootNode.runAction(.sequence(actions), forKey: "piyak.life")
-        return true
     }
 
     func stop() {
@@ -185,10 +225,10 @@ final class PiyakBehavior {
         return actions
     }
 
-    private func visit(_ destination: PiyakRoomVisit, token: UInt64) -> [SCNAction] {
+    private func visit(_ destination: PiyakRoomVisit, label: String? = nil, token: UInt64) -> [SCNAction] {
         [turn(toward: heading(from: destination.point, to: destination.facing), token: token),
          event(token: token) { $0.activeVisit = destination },
-         announcement(destination.activity.title, token: token),
+         announcement(label ?? destination.activity.title, token: token),
          pose(duration: destination.duration, token: token) { behavior, elapsed in
              behavior.perform(destination, elapsed: elapsed)
          },
@@ -201,14 +241,15 @@ final class PiyakBehavior {
          }]
     }
 
-    private func travel(from: PiyakRoomPoint, to: PiyakRoomPoint, working: Bool, token: UInt64) -> [SCNAction] {
+    private func travel(from: PiyakRoomPoint, to: PiyakRoomPoint, working: Bool,
+                        label: String = "우리 방을 산책하는 중", token: UInt64) -> [SCNAction] {
         var current = from
         var actions: [SCNAction] = []
         for destination in PiyakActivityPlan.route(from: from, to: to) {
             let start = current
             let duration = max(0.55, start.distance(to: destination) / (working ? 0.42 : 0.36))
             actions.append(turn(toward: heading(from: start, to: destination), token: token))
-            actions.append(announcement("우리 방을 산책하는 중", token: token))
+            actions.append(announcement(label, token: token))
             actions.append(pose(duration: duration, token: token) { behavior, t in
                 let progress = min(1, t / duration)
                 behavior.neutral()
@@ -340,6 +381,7 @@ final class PiyakBehavior {
         rest.forEach { $0.restore() }; movingProps.forEach { $0.restore() }
         book.isHidden = true; wateringCan.isHidden = true
         drops.forEach { $0.isHidden = true }; notes.forEach { $0.isHidden = true }
+        hearts.forEach { $0.isHidden = true }
     }
 
     private func perform(_ visit: PiyakRoomVisit, elapsed t: Double) {
@@ -441,6 +483,56 @@ final class PiyakBehavior {
             rig["headRig"]?.eulerAngles.z = SCNFloat(sway * 0.16)
             rig["headRig"]?.eulerAngles.x = SCNFloat(-0.05 * envelope)
             rig["wing.right"]?.eulerAngles.z += SCNFloat(max(0, sway) * 0.3)
+        case .dance, .comfort, .nap:
+            Self.perform(visit.activity, rig: rig, hearts: hearts, elapsed: t, duration: visit.duration, envelope: envelope)
+        }
+    }
+
+    /// Poses only played on request. Shared with the outdoor walk so both places move
+    /// the same way; the root stays planted (no floating), like every other pose.
+    static func perform(_ activity: PiyakActivity, rig: [String: SCNNode], hearts: [SCNNode],
+                        elapsed t: Double, duration: Double, envelope: Double) {
+        switch activity {
+        case .dance:
+            // Side-to-side bounce on a steady beat, wings taking turns.
+            let beat = sin(t * .pi * 2 / 0.8)
+            rig["bodyRig"]?.eulerAngles.z = SCNFloat(beat * 0.11 * envelope)
+            rig["bodyRig"]?.eulerAngles.y = SCNFloat(sin(t * .pi / 0.8) * 0.22 * envelope)
+            rig["headRig"]?.eulerAngles.z = SCNFloat(-beat * 0.15 * envelope)
+            rig["headRig"]?.eulerAngles.x = SCNFloat(-abs(beat) * 0.07 * envelope)
+            rig["wing.right"]?.eulerAngles.z += SCNFloat((0.8 + max(0, beat) * 0.9) * envelope)
+            rig["wing.left"]?.eulerAngles.z -= SCNFloat((0.8 + max(0, -beat) * 0.9) * envelope)
+            rig["foot.left"]?.position.y += SCNFloat(max(0, beat) * 0.08 * envelope)
+            rig["foot.right"]?.position.y += SCNFloat(max(0, -beat) * 0.08 * envelope)
+        case .comfort:
+            // Wings forward in a hug, one patting, head tilted kindly; two hearts rise.
+            rig["wing.left"]?.eulerAngles.x = SCNFloat(-0.95 * envelope)
+            rig["wing.right"]?.eulerAngles.x = SCNFloat((-0.95 + sin(t * 6.5) * 0.18) * envelope)
+            rig["headRig"]?.eulerAngles.z = SCNFloat(0.16 * envelope)
+            rig["headRig"]?.eulerAngles.x = SCNFloat((0.08 + sin(t * 2.2) * 0.05) * envelope)
+            for (i, heart) in hearts.enumerated() {
+                let p = (t / 1.6 + Double(i) * 0.5).truncatingRemainder(dividingBy: 1)
+                heart.isHidden = envelope < 0.3
+                // Clear of the head (radius ~0.76) so they read as hearts, not a hair clip.
+                heart.position = SCNVector3(SCNFloat(i == 0 ? -1.05 : 1.05), SCNFloat(2.0 + p * 0.7), 0.2)
+                let size = SCNFloat(1.0 + 0.35 * sin(p * .pi))
+                heart.scale = SCNVector3(size, size, size * 0.75)
+                heart.opacity = CGFloat(sin(p * .pi) * envelope)
+            }
+        case .nap:
+            // Settles down on the floor, eyes closed, head slowly nodding.
+            let p = min(smooth(t / 1.0), smooth((duration - t) / 1.0))
+            rig["foot.left"]?.eulerAngles.x = SCNFloat(-0.7 * p)
+            rig["foot.right"]?.eulerAngles.x = SCNFloat(-0.7 * p)
+            rig["foot.left"]?.position.z += SCNFloat(0.14 * p)
+            rig["foot.right"]?.position.z += SCNFloat(0.14 * p)
+            rig["bodyRig"]?.scale.y *= SCNFloat(1 - 0.15 * p)
+            rig["bodyRig"]?.position.y -= SCNFloat(0.06 * p)
+            rig["headRig"]?.position.y -= SCNFloat(0.15 * p)
+            rig["headRig"]?.eulerAngles.x = SCNFloat((0.1 + max(0, sin(t * 1.1)) * 0.12) * p)
+            if t > 1.5, t < duration - 1.2 { rig["eyes"]?.scale.y *= 0.15 }
+        default:
+            break
         }
     }
 
@@ -455,7 +547,7 @@ final class PiyakBehavior {
         rig["eyes"]?.scale.y *= SCNFloat(1 - 0.94 * closed)
     }
     private func heading(from: PiyakRoomPoint, to: PiyakRoomPoint) -> Double { atan2(to.x - from.x, to.z - from.z) }
-    private static func smooth(_ x: Double) -> Double { let v = min(1, max(0, x)); return v * v * (3 - 2 * v) }
+    static func smooth(_ x: Double) -> Double { let v = min(1, max(0, x)); return v * v * (3 - 2 * v) }
     private static func angleDifference(_ from: Double, _ to: Double) -> Double { atan2(sin(to - from), cos(to - from)) }
 
     private static func makeBook() -> SCNNode {
@@ -471,6 +563,17 @@ final class PiyakBehavior {
             if side > 0 { half.name = "book.page" }
             root.addChildNode(half)
         }
+        return root
+    }
+    /// A small rounded heart from two spheres and a cone, facing +z.
+    static func makeHeart() -> SCNNode {
+        let root = SCNNode()
+        for side: SCNFloat in [-1, 1] {
+            let lobe = sphere(0.085, 0xF27C9B); lobe.position = SCNVector3(side * 0.062, 0.035, 0); root.addChildNode(lobe)
+        }
+        let tip = node(SCNCone(topRadius: 0, bottomRadius: 0.128, height: 0.17), 0xF27C9B)
+        tip.eulerAngles.x = .pi; tip.position.y = -0.07; tip.scale.z = 0.62; root.addChildNode(tip)
+        root.scale = SCNVector3(1, 1, 0.75)
         return root
     }
     private static func makeWateringCan() -> SCNNode {

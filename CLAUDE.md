@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-삐약뱅크(PiyakBank) — 근무 시간을 기록하고 병아리의 방을 꾸미는 iOS · watchOS 및 Android · Wear OS 앱. 같은 저장소에 Xcode 프로젝트와 `android/` Gradle 프로젝트가 있으며 무료 출시 준비 중이다. 광고·앱 계정·인앱결제·AI 대화 기능은 없다.
+삐약뱅크(PiyakBank) — 근무 시간을 기록하고 병아리의 방을 꾸미는 iOS · watchOS 및 Android · Wear OS 앱. 같은 저장소에 Xcode 프로젝트와 `android/` Gradle 프로젝트가 있으며 무료 출시 준비 중이다. 광고·앱 계정·인앱결제·AI 대화 기능은 없다. 홈의 ‘말 걸기’(iOS 27 이상·Apple Intelligence 한국어 지원 기기만)는 기기 안 모델로 행동 하나만 고르고, 삐약이 대사는 `PiyakTalk`에 적힌 문장만 쓴다.
 
 ## 빌드와 검증
 

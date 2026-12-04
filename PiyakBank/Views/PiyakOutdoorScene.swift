@@ -5,7 +5,8 @@ import UIKit
 /// One stop on the chick's walk through an outdoor place.
 struct PiyakOutdoorSpot {
     /// `pass` only walks through, to route around beds and furniture.
-    enum Pose { case greet, cheer, lookAround, stretch, water, read, inspect, rest, pass }
+    /// `dance` and `comfort` are only played on request (말 걸기).
+    enum Pose { case greet, cheer, lookAround, stretch, water, read, inspect, rest, pass, dance, comfort }
     var label: String
     var x: Float
     var z: Float

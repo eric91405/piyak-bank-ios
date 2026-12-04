@@ -7,13 +7,32 @@ protocol PiyakLife: AnyObject {
     var currentActivity: String { get }
     func configure(working: Bool)
     @discardableResult func react() -> Bool
+    /// A spoken request (말 걸기). `false` while another reaction is still playing
+    /// or the scene is paused; the caller then only shows the line.
+    @discardableResult func respond(to action: PiyakTalkAction, saying line: String) -> Bool
     func stop()
     #if DEBUG
     func debugSnapshot() -> PiyakBehavior.DebugSnapshot
     #endif
 }
 
-extension PiyakBehavior: PiyakLife {}
+extension PiyakBehavior: PiyakLife {
+    @discardableResult
+    func respond(to action: PiyakTalkAction, saying line: String) -> Bool {
+        let activity: PiyakActivity = switch action {
+        case .greet: .greet
+        case .cheer: .celebrate
+        case .dance: .dance
+        case .read: .read
+        case .water: .water
+        case .stretch: .stretch
+        case .lookAround: .lookAround
+        case .nap: .nap
+        case .comfort: .comfort
+        }
+        return respond(activity, saying: line)
+    }
+}
 
 /// The outdoor walk: the chick strolls between the place's spots and does a small
 /// pose at each. Same rules as the room: SceneKit owns the clock and every action
@@ -36,6 +55,7 @@ final class PiyakOutdoorBehavior: PiyakLife {
     private let book: SCNNode
     private let wateringCan: SCNNode
     private let drops: [SCNNode]
+    private let hearts: [SCNNode]
     private let stateLock = NSRecursiveLock()
     private var working: Bool?
     private var generation: UInt64 = 0
@@ -60,6 +80,8 @@ final class PiyakOutdoorBehavior: PiyakLife {
             return drop
         }
         drops.forEach(chick.addChildNode)
+        hearts = (0..<2).map { _ in PiyakBehavior.makeHeart() }
+        hearts.forEach { $0.isHidden = true; chick.addChildNode($0) }
     }
 
     var currentActivity: String {
@@ -83,6 +105,34 @@ final class PiyakOutdoorBehavior: PiyakLife {
     @discardableResult
     func react() -> Bool {
         stateLock.lock(); defer { stateLock.unlock() }
+        let pose: PiyakOutdoorSpot.Pose = reactionSequence.isMultiple(of: 2) ? .greet : .cheer
+        guard play(pose, saying: pose == .greet ? "반가워! 같이 산책하자" : "같이 놀아 주니 신나!",
+                   duration: pose == .greet ? 2.4 : 2.8) else { return false }
+        reactionSequence &+= 1
+        return true
+    }
+
+    /// Spoken requests play right where the chick stands, facing the viewer.
+    @discardableResult
+    func respond(to action: PiyakTalkAction, saying line: String) -> Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        let (pose, duration): (PiyakOutdoorSpot.Pose, TimeInterval) = switch action {
+        case .greet: (.greet, 2.4)
+        case .cheer: (.cheer, 2.8)
+        case .dance: (.dance, 4.2)
+        case .read: (.read, 5)
+        case .water: (.water, 4.5)
+        case .stretch: (.stretch, 3.5)
+        case .lookAround: (.lookAround, 3.5)
+        case .nap: (.rest, 6)
+        case .comfort: (.comfort, 4.2)
+        }
+        return play(pose, saying: line, duration: duration)
+    }
+
+    /// One reaction at a time, then back to the walk from where it ended.
+    /// Call with the state lock held.
+    private func play(_ pose: PiyakOutdoorSpot.Pose, saying label: String, duration: TimeInterval) -> Bool {
         guard let working, !isReacting, !scene.isPaused, !scene.rootNode.isPaused,
               scene.rootNode.action(forKey: "piyak.life") != nil else { return false }
         generation &+= 1
@@ -92,13 +142,10 @@ final class PiyakOutdoorBehavior: PiyakLife {
         activeSpot = nil
         isReacting = true
         let here = point
-        let pose: PiyakOutdoorSpot.Pose = reactionSequence.isMultiple(of: 2) ? .greet : .cheer
-        reactionSequence &+= 1
-        let label = pose == .greet ? "반가워! 같이 산책하자" : "같이 놀아 주니 신나!"
         let towardCamera = Float(atan2(Double(stage.camera.node.simdWorldPosition.x - here.x),
                                        Double(stage.camera.node.simdWorldPosition.z - here.y)))
         var actions = visit(PiyakOutdoorSpot(label: label, x: here.x, z: here.y, facing: towardCamera,
-                                             pose: pose, duration: pose == .greet ? 2.4 : 2.8), token: token)
+                                             pose: pose, duration: duration), token: token)
         actions.append(.wait(duration: 0.6))
         actions.append(event(token: token) { $0.isReacting = false })
         actions += routine(from: here, working: working, token: token)
@@ -221,6 +268,7 @@ final class PiyakOutdoorBehavior: PiyakLife {
         rest.forEach { $0.restore() }
         book.isHidden = true; wateringCan.isHidden = true
         drops.forEach { $0.isHidden = true }
+        hearts.forEach { $0.isHidden = true }
     }
 
     private func perform(_ spot: PiyakOutdoorSpot, elapsed t: Double) {
@@ -274,6 +322,10 @@ final class PiyakOutdoorBehavior: PiyakLife {
             rig["wing.right"]?.eulerAngles.z += SCNFloat(max(0, sway) * 0.3)
         case .pass:
             break
+        case .dance:
+            PiyakBehavior.perform(.dance, rig: rig, hearts: hearts, elapsed: t, duration: spot.duration, envelope: envelope)
+        case .comfort:
+            PiyakBehavior.perform(.comfort, rig: rig, hearts: hearts, elapsed: t, duration: spot.duration, envelope: envelope)
         case .rest:
             let p = min(Self.smooth(t / 1.0), Self.smooth((spot.duration - t) / 1.0))
             rig["foot.left"]?.eulerAngles.x = SCNFloat(-0.7 * p)

@@ -20,6 +20,8 @@ struct CharacterComposite: View {
     var inspectionResetID = 0
     var interactionID = 0
     var onInteract: (() -> Void)?
+    /// A spoken request from the home screen (말 걸기).
+    var talk: PiyakTalkRequest?
     var onActivity: (String) -> Void = { _ in }
     /// Set by the home screen. `nil` keeps the classic room framing used elsewhere.
     var place: PiyakPlace?
@@ -84,7 +86,7 @@ struct CharacterComposite: View {
                        animateInspection: !motionReduced,
                        allowsInspection: allowsInspection, inspectionYaw: inspectionYaw,
                        inspectionZoom: inspectionZoom, inspectionResetID: inspectionResetID,
-                       interactionID: interactionID, onInteract: onInteract,
+                       interactionID: interactionID, onInteract: onInteract, talk: talk,
                        onActivity: onActivity, place: showRoom ? place : nil, expanded: expanded,
                        debugPlaybackGate: debugPlaybackGate, playbackPauseReason: playbackPauseReason)
             // A SceneKit view exposes nothing useful to VoiceOver on its own, so the
@@ -145,6 +147,7 @@ struct PiyakSceneView: UIViewRepresentable {
     var inspectionResetID = 0
     var interactionID = 0
     var onInteract: (() -> Void)?
+    var talk: PiyakTalkRequest?
     var onActivity: (String) -> Void = { _ in }
     var place: PiyakPlace?
     var expanded = false
@@ -166,6 +169,9 @@ struct PiyakSceneView: UIViewRepresentable {
         var playbackPauseReason: String?
         var onInteract: (() -> Void)?
         var lastInteractionID: Int?
+        /// A request already present at the first update is not replayed.
+        var talkSynced = false
+        var lastTalkID: Int?
         private var characterTap: UITapGestureRecognizer?
         private(set) var inspectionEnabled = false
         private weak var inspectionView: SCNView?
@@ -419,7 +425,7 @@ struct PiyakSceneView: UIViewRepresentable {
             SCNTransaction.begin()
             SCNTransaction.animationDuration = animated && renderingEnabled && !first ? 0.35 : 0
             camera.projectionDirection = .horizontal
-            camera.orthographicScale = expanded ? 3.35 : 3.75
+            camera.orthographicScale = expanded ? 3.2 : 3.75
             SCNTransaction.commit()
             view.setNeedsDisplay()
         }
@@ -478,6 +484,27 @@ struct PiyakSceneView: UIViewRepresentable {
                             ?? "반가워! 쉬면서도 함께할게"
                         coordinator.lastActivity = label
                         coordinator.onActivity(label)
+                    }
+                }
+            }
+        }
+        if !coordinator.talkSynced || coordinator.lastTalkID != talk?.id {
+            let hasPreviousValue = coordinator.talkSynced
+            coordinator.talkSynced = true
+            coordinator.lastTalkID = talk?.id
+            if hasPreviousValue, let talk {
+                if animated, coordinator.behavior?.respond(to: talk.action, saying: talk.line) == true {
+                    SCNTransaction.flush()
+                    view.setNeedsDisplay()
+                } else {
+                    // Paused, or another reaction is still playing: the chick still answers.
+                    let generation = coordinator.sceneGeneration
+                    Task { @MainActor [weak coordinator] in
+                        guard let coordinator, !coordinator.invalidated,
+                              coordinator.sceneGeneration == generation,
+                              coordinator.lastTalkID == talk.id else { return }
+                        coordinator.lastActivity = talk.line
+                        coordinator.onActivity(talk.line)
                     }
                 }
             }
