@@ -1,6 +1,5 @@
 import SceneKit
 import simd
-import UIKit
 
 /// One stop on the chick's walk through an outdoor place.
 struct PiyakOutdoorSpot {
@@ -41,10 +40,9 @@ final class PiyakOutdoorCamera {
         var eye: SIMD3<Float>
         var look: SIMD3<Float>
         var fov: CGFloat
-        var fStop: CGFloat
     }
-    static let close = Framing(eye: [2.2, 3.4, 12.5], look: [0.2, 2.3, -0.4], fov: 34, fStop: 0.012)
-    static let wide = Framing(eye: [2.0, 8.6, 20.5], look: [0.1, 1.2, -6.0], fov: 44, fStop: 0.04)
+    static let close = Framing(eye: [2.6, 4.3, 14.6], look: [0.1, 2.0, -1.2], fov: 35)
+    static let wide = Framing(eye: [2.0, 8.6, 20.5], look: [0.1, 1.2, -6.0], fov: 44)
 
     let node: SCNNode
     private weak var chick: SCNNode?
@@ -63,9 +61,10 @@ final class PiyakOutdoorCamera {
         let camera = SCNCamera()
         camera.zNear = 0.5; camera.zFar = 260
         camera.wantsHDR = true; camera.wantsExposureAdaptation = false; camera.exposureOffset = 0.15
-        camera.bloomIntensity = 0.22; camera.bloomThreshold = 0.88; camera.bloomBlurRadius = 6
-        camera.saturation = 1.06; camera.contrast = 0.04
-        camera.wantsDepthOfField = true; camera.focalBlurSampleCount = 12; camera.apertureBladeCount = 6
+        // A little glow on lamps and flames only. No lens blur: it smeared the clay shapes and
+        // looked different on every renderer.
+        camera.bloomIntensity = 0.14; camera.bloomThreshold = 0.95; camera.bloomBlurRadius = 5
+        camera.saturation = 1.0; camera.contrast = 0.0
         node.camera = camera
         let constraint = SCNTransformConstraint(inWorldSpace: true) { [weak self] _, transform in
             self?.solve() ?? transform
@@ -90,8 +89,6 @@ final class PiyakOutdoorCamera {
 
     private func apply(_ framing: Framing) {
         node.camera?.fieldOfView = framing.fov
-        node.camera?.fStop = framing.fStop
-        node.camera?.focusDistance = CGFloat(simd_length(framing.eye - SIMD3<Float>(0, 1.1, 0)))
     }
 
     private func solve() -> SCNMatrix4? {
@@ -129,7 +126,7 @@ enum PiyakOutdoorScene {
         let scene = SCNScene()
         let root = scene.rootNode
         builder.sky(scene, layout.sky, fog: layout.fog, start: layout.fogStart, end: layout.fogEnd)
-        builder.lights(root, layout.light)
+        builder.lights(root, layout.light, around: SIMD3(layout.home.x, 0, layout.home.y - 4))
         root.addChildNode(builder.bake(layout.world))
         for light in layout.extraLights { root.addChildNode(light) }
 
@@ -163,6 +160,9 @@ final class OutdoorBuilder {
         var angles: F3 = F3(-0.95, -0.55, 0)
         var fill: UInt = 0xCFE8FF
         var fillPower: CGFloat = 230
+        var shadow: UInt = 0x3E4F7A
+        /// Forward shadows only hold back the sun, so this is close to 1 for a soft, visible shadow.
+        var shadowStrength: CGFloat = 0.8
     }
 
     struct Layout {
@@ -195,9 +195,18 @@ final class OutdoorBuilder {
     func rand(_ a: Float, _ b: Float) -> Float { a + (b - a) * next() }
     func height(_ x: Float, _ z: Float) -> Float { ground(x, z) }
 
-    static func color(_ hex: UInt, _ alpha: CGFloat = 1) -> UIColor {
-        UIColor(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255,
-                blue: CGFloat(hex & 255) / 255, alpha: alpha)
+    static func color(_ hex: UInt, _ alpha: CGFloat = 1) -> OutdoorColor { OutdoorPaint.color(hex, alpha) }
+
+    /// Every place is built from the same pastel clay: colours are drawn slightly towards
+    /// warm cream so the four places and the room read as one set.
+    static func soften(_ tint: UInt) -> UInt {
+        let r = Float((tint >> 16) & 255), g = Float((tint >> 8) & 255), b = Float(tint & 255)
+        let luma = 0.30 * r + 0.59 * g + 0.11 * b
+        func mix(_ value: Float, _ cream: Float) -> UInt {
+            let calm = luma + (value - luma) * 0.86
+            return UInt(max(0, min(255, calm * 0.93 + cream * 0.07)))
+        }
+        return (mix(r, 255) << 16) | (mix(g, 247) << 8) | mix(b, 232)
     }
 
     /// Shared per look, so the baked scene needs one draw per material.
@@ -206,7 +215,7 @@ final class OutdoorBuilder {
         let key = "\(tint)/\(rough)/\(doubleSided)/\(glow ?? 0)/\(power)"
         if let cached = materials[key] { return cached }
         let material = SCNMaterial()
-        material.diffuse.contents = Self.color(tint)
+        material.diffuse.contents = Self.color(Self.soften(tint))
         material.lightingModel = .physicallyBased
         material.roughness.contents = rough
         material.metalness.contents = 0
@@ -220,34 +229,35 @@ final class OutdoorBuilder {
 
     func box(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat, _ bevel: CGFloat, _ tint: UInt,
              glow: UInt? = nil, power: CGFloat = 1) -> SCNNode {
-        let safe = min(max(0, bevel), min(x, min(y, z)) * 0.45)
+        // Edges are pressed rounder than asked: nothing in these places is machine-cut.
+        let safe = bevel <= 0 ? 0 : min(bevel * 1.7 + 0.02, min(x, min(y, z)) * 0.45)
         let geometry = SCNBox(width: x, height: y, length: z, chamferRadius: safe)
-        geometry.chamferSegmentCount = safe > 0 ? 2 : 1
-        geometry.materials = [material(tint, rough: 0.72, glow: glow, power: power)]
+        geometry.chamferSegmentCount = safe > 0.12 ? 3 : (safe > 0 ? 2 : 1)
+        geometry.materials = [material(tint, rough: 0.8, glow: glow, power: power)]
         return SCNNode(geometry: geometry)
     }
     func cyl(_ r: CGFloat, _ h: CGFloat, _ tint: UInt) -> SCNNode {
-        let geometry = SCNCylinder(radius: r, height: h); geometry.radialSegmentCount = 18
-        geometry.materials = [material(tint, rough: 0.72)]
+        let geometry = SCNCylinder(radius: r, height: h); geometry.radialSegmentCount = 20
+        geometry.materials = [material(tint, rough: 0.8)]
         return SCNNode(geometry: geometry)
     }
     func ball(_ r: CGFloat, _ tint: UInt, glow: UInt? = nil, power: CGFloat = 1) -> SCNNode {
-        let geometry = SCNSphere(radius: r); geometry.segmentCount = 12
-        geometry.materials = [material(tint, rough: 0.72, glow: glow, power: power)]
+        let geometry = SCNSphere(radius: r); geometry.segmentCount = r > 0.25 ? 16 : 10
+        geometry.materials = [material(tint, rough: 0.8, glow: glow, power: power)]
         return SCNNode(geometry: geometry)
     }
     func ellipsoid(_ x: Float, _ y: Float, _ z: Float, _ tint: UInt) -> SCNNode {
         let node = ball(1, tint); node.simdScale = F3(x, y, z); return node
     }
     func funnel(_ top: CGFloat, _ bottom: CGFloat, _ h: CGFloat, _ tint: UInt) -> SCNNode {
-        let geometry = SCNCone(topRadius: top, bottomRadius: bottom, height: h); geometry.radialSegmentCount = 18
-        geometry.materials = [material(tint, rough: 0.72)]
+        let geometry = SCNCone(topRadius: top, bottomRadius: bottom, height: h); geometry.radialSegmentCount = 20
+        geometry.materials = [material(tint, rough: 0.8)]
         return SCNNode(geometry: geometry)
     }
     func ring(_ radius: CGFloat, _ pipe: CGFloat, _ tint: UInt) -> SCNNode {
         let geometry = SCNTorus(ringRadius: radius, pipeRadius: pipe)
         geometry.ringSegmentCount = 24; geometry.pipeSegmentCount = 8
-        geometry.materials = [material(tint, rough: 0.72)]
+        geometry.materials = [material(tint, rough: 0.8)]
         return SCNNode(geometry: geometry)
     }
     /// A thin rope or cable through the points.
@@ -275,27 +285,52 @@ final class OutdoorBuilder {
         n.simdPosition = p; n.simdEulerAngles.y = yaw; n.simdScale = F3(repeating: scale); parent.addChildNode(n)
     }
 
-    // MARK: low-poly meshes
+    // MARK: clay meshes
 
-    /// Flat-shaded mesh: each triangle keeps its own face normal for the faceted look.
+    /// Hand-built mesh. Corners that meet share one normal, so the surface shades like
+    /// pressed clay; `faceted` keeps a normal per triangle for flat cut shapes.
     func mesh(_ triangles: [(F3, F3, F3)], _ tint: UInt, outward: ((F3) -> F3)? = nil,
-              rough: CGFloat = 0.86, doubleSided: Bool = false, glow: UInt? = nil, power: CGFloat = 1) -> SCNNode {
-        var positions: [SCNVector3] = [], normals: [SCNVector3] = [], indices: [Int32] = []
-        for (a0, b0, c0) in triangles {
-            let a = a0; var b = b0, c = c0
+              rough: CGFloat = 0.86, doubleSided: Bool = false, glow: UInt? = nil, power: CGFloat = 1,
+              faceted: Bool = false) -> SCNNode {
+        var points: [F3] = [], sums: [F3] = [], indices: [Int32] = []
+        var shared: [SIMD3<Int32>: Int32] = [:]
+        for (a, b0, c0) in triangles {
+            var b = b0, c = c0
             var n = simd_cross(b - a, c - a)
-            if simd_length(n) < 1e-7 { continue }
-            n = simd_normalize(n)
+            if simd_length(n) < 1e-9 { continue }
             if let outward, simd_dot(n, outward((a + b + c) / 3)) < 0 { swap(&b, &c); n = -n }
             for p in [a, b, c] {
-                positions.append(SCNVector3(p.x, p.y, p.z)); normals.append(SCNVector3(n.x, n.y, n.z))
-                indices.append(Int32(indices.count))
+                let key = SIMD3<Int32>(Int32((p.x * 2000).rounded()), Int32((p.y * 2000).rounded()), Int32((p.z * 2000).rounded()))
+                if !faceted, let index = shared[key] {
+                    sums[Int(index)] += n; indices.append(index)
+                } else {
+                    let index = Int32(points.count)
+                    points.append(p); sums.append(n); indices.append(index)
+                    if !faceted { shared[key] = index }
+                }
             }
         }
+        let positions = points.map { SCNVector3($0.x, $0.y, $0.z) }
+        let normals = sums.map { n -> SCNVector3 in let u = simd_normalize(n); return SCNVector3(u.x, u.y, u.z) }
         let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: positions), SCNGeometrySource(normals: normals)],
                                    elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
         geometry.materials = [material(tint, rough: rough, doubleSided: doubleSided, glow: glow, power: power)]
         return SCNNode(geometry: geometry)
+    }
+
+    /// A shape turned on a wheel: `profile` lists (radius, height) from the bottom up.
+    func lathe(_ profile: [(Float, Float)], _ tint: UInt, segments: Int = 16, rough: CGFloat = 0.86,
+               glow: UInt? = nil, power: CGFloat = 1) -> SCNNode {
+        var triangles: [(F3, F3, F3)] = []
+        for (p, q) in zip(profile, profile.dropFirst()) {
+            for i in 0..<segments {
+                let a0 = Float(i) / Float(segments) * 2 * .pi, a1 = Float(i + 1) / Float(segments) * 2 * .pi
+                let p0 = F3(cos(a0) * p.0, p.1, sin(a0) * p.0), p1 = F3(cos(a1) * p.0, p.1, sin(a1) * p.0)
+                let q0 = F3(cos(a0) * q.0, q.1, sin(a0) * q.0), q1 = F3(cos(a1) * q.0, q.1, sin(a1) * q.0)
+                triangles += [(p0, q0, q1), (p0, q1, p1)]
+            }
+        }
+        return mesh(triangles, tint, rough: rough, glow: glow, power: power)
     }
 
     private func icosphere(_ subdivisions: Int) -> ([F3], [(Int, Int, Int)]) {
@@ -323,68 +358,63 @@ final class OutdoorBuilder {
         return (v, f)
     }
 
+    /// A soft lump. `jitter` is how far broad, gentle bulges push it from a plain ball.
     func blob(_ size: F3, _ tint: UInt, jitter: Float = 0.12, subdiv: Int = 1, flatBottom: Bool = false,
               glow: UInt? = nil, power: CGFloat = 1) -> SCNNode {
-        var (v, f) = icosphere(subdiv)
+        var (v, f) = icosphere(subdiv + 1)
+        let phase = F3(rand(0, 6.28), rand(0, 6.28), rand(0, 6.28))
         v = v.map { p in
-            var q = p * (1 + rand(-jitter, jitter)) * size
+            let wave = sin(p.x * 2.3 + phase.x) * sin(p.y * 2.1 + phase.y) + sin(p.z * 2.6 + phase.z) * 0.5
+            var q = p * (1 + jitter * 0.7 * wave) * size
             if flatBottom { q.y = max(q.y, -size.y * 0.25) }
             return q
         }
         return mesh(f.map { (v[$0.0], v[$0.1], v[$0.2]) }, tint, outward: { $0 }, glow: glow, power: power)
     }
 
+    /// A post or trunk standing on its base, with the top edge rounded over.
     func prism(_ r0: Float, _ r1: Float, _ h: Float, _ n: Int, _ tint: UInt) -> SCNNode {
-        var triangles: [(F3, F3, F3)] = []
-        let phase = rand(0, 1)
-        for i in 0..<n {
-            let a0 = (Float(i) + phase) / Float(n) * 2 * .pi, a1 = (Float(i + 1) + phase) / Float(n) * 2 * .pi
-            let b0 = F3(cos(a0) * r0, 0, sin(a0) * r0), b1 = F3(cos(a1) * r0, 0, sin(a1) * r0)
-            let t0 = F3(cos(a0) * r1, h, sin(a0) * r1), t1 = F3(cos(a1) * r1, h, sin(a1) * r1)
-            triangles += [(b0, b1, t1), (b0, t1, t0), (F3(0, h, 0), t0, t1)]
-        }
-        return mesh(triangles, tint, outward: { c in c.y > h - 1e-3 ? F3(0, 1, 0) : F3(c.x, 0, c.z) })
+        let round = min(0.08, r1 * 0.35, h * 0.3)
+        return lathe([(r0, 0), (r1, h - round), (r1 - round * 0.4, h - round * 0.3), (r1 - round, h), (0, h)], tint, segments: max(12, n * 2))
     }
 
+    /// A rounded cone on its base: tree tiers, flames and far peaks.
     func spike(_ r: Float, _ h: Float, _ n: Int, _ tint: UInt, glow: UInt? = nil, power: CGFloat = 1) -> SCNNode {
-        var triangles: [(F3, F3, F3)] = []
-        let phase = rand(0, 1)
-        for i in 0..<n {
-            let a0 = (Float(i) + phase) / Float(n) * 2 * .pi, a1 = (Float(i + 1) + phase) / Float(n) * 2 * .pi
-            let b0 = F3(cos(a0) * r * rand(0.9, 1.1), rand(-0.1, 0.1), sin(a0) * r)
-            let b1 = F3(cos(a1) * r, 0, sin(a1) * r)
-            triangles += [(b0, b1, F3(rand(-0.1, 0.1), h, 0)), (b0, F3(0, 0, 0), b1)]
-        }
-        return mesh(triangles, tint, outward: { c in c.y < 0.02 ? F3(0, -1, 0) : F3(c.x, 0.3, c.z) }, glow: glow, power: power)
+        let profile: [(Float, Float)] = [(0, 0), (r * 0.86, 0), (r, h * 0.07), (r * 0.9, h * 0.2), (r * 0.66, h * 0.46),
+                                         (r * 0.38, h * 0.72), (r * 0.15, h * 0.92), (0, h)]
+        let node = lathe(profile, tint, segments: max(14, n * 2), glow: glow, power: power)
+        node.simdEulerAngles.y = rand(0, 6.28)
+        return node
     }
 
     // MARK: sky, light and baking
 
     func sky(_ scene: SCNScene, _ bottomToTop: [UInt], fog: UInt, start: CGFloat, end: CGFloat) {
-        let size = CGSize(width: 4, height: 256)
-        let image = UIGraphicsImageRenderer(size: size).image { context in
-            let colors = bottomToTop.reversed().map { Self.color($0).cgColor } as CFArray
-            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: nil) {
-                context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
-            }
+        scene.background.contents = OutdoorPaint.image(width: 4, height: 256) { context in
+            OutdoorPaint.vertical(context, height: 256, topToBottom: bottomToTop.reversed())
         }
-        scene.background.contents = image
         scene.fogColor = Self.color(fog); scene.fogStartDistance = start; scene.fogEndDistance = end
         scene.fogDensityExponent = 1.4
     }
 
-    func lights(_ root: SCNNode, _ light: Light) {
+    /// `around` is the middle of the walked area; shadows are drawn for the ground about it.
+    func lights(_ root: SCNNode, _ light: Light, around: F3) {
         let ambient = SCNNode(); ambient.light = SCNLight(); ambient.light?.type = .ambient
         ambient.light?.intensity = light.ambient; ambient.light?.color = Self.color(light.ambientColor)
         root.addChildNode(ambient)
         let sun = SCNNode(); sun.light = SCNLight()
         if let l = sun.light {
             l.type = .directional; l.intensity = light.sun; l.color = Self.color(light.sunColor)
-            l.castsShadow = true; l.shadowMode = .deferred; l.shadowColor = Self.color(0x3E4F7A, 0.28)
-            l.shadowRadius = 4; l.shadowSampleCount = 8; l.orthographicScale = 24
-            l.shadowMapSize = CGSize(width: 2048, height: 2048); l.zNear = 1; l.zFar = 120
+            // The automatic shadow projection drew nothing on iOS, so the covered area is fixed:
+            // a square about the walked ground, seen from back along the sun's own direction.
+            l.castsShadow = true; l.shadowMode = .forward; l.shadowColor = Self.color(light.shadow, light.shadowStrength)
+            l.shadowRadius = 3; l.shadowSampleCount = 8; l.shadowMapSize = CGSize(width: 2048, height: 2048)
+            l.automaticallyAdjustsShadowProjection = false
+            l.orthographicScale = 24; l.zNear = 1; l.zFar = 150
         }
-        sun.simdEulerAngles = light.angles; sun.simdPosition = F3(0, 40, 0); root.addChildNode(sun)
+        sun.simdEulerAngles = light.angles
+        sun.simdPosition = around - sun.simdWorldFront * 70
+        root.addChildNode(sun)
         let fill = SCNNode(); fill.light = SCNLight(); fill.light?.type = .directional
         fill.light?.intensity = light.fillPower; fill.light?.color = Self.color(light.fill)
         fill.simdEulerAngles = F3(-0.5, 2.4, 0); root.addChildNode(fill)
@@ -528,6 +558,20 @@ final class OutdoorBuilder {
 
     // MARK: shared props
 
+    /// Puffy clouds far off. They glow a little so the low sun never turns them grey.
+    func clouds(_ root: SCNNode, _ places: [(Float, Float, Float, Float)], tint: UInt = 0xFFFFFF, glow: UInt = 0xFFFFFF) {
+        for (x, y, z, size) in places {
+            let cloud = SCNNode()
+            for (dx, dy, r): (Float, Float, Float) in [(-1.5, -0.1, 1.0), (-0.4, 0.35, 1.35), (0.9, 0.15, 1.15), (2.0, -0.15, 0.8)] {
+                let puff = ball(1, tint, glow: glow, power: 0.3)
+                puff.simdScale = F3(r * 1.25, r * 0.8, r * 0.9)
+                put(puff, cloud, dx, dy, 0)
+            }
+            place(cloud, root, F3(x, y, z), scale: size)
+        }
+    }
+
+
     func roundTree(_ root: SCNNode, _ p: F3, scale: Float = 1, tint: UInt = 0x5DBB63) {
         let t = SCNNode()
         t.addChildNode(prism(0.5, 0.36, 3.4, 6, 0xA9744F))
@@ -569,10 +613,10 @@ final class OutdoorBuilder {
             var q = a + (b - a) * t; q.y -= sag * 4 * t * (1 - t)
             points.append(q)
         }
-        root.addChildNode(tube(points, radius: 0.025, tint: 0x4A4A55))
+        root.addChildNode(tube(points, radius: 0.025, tint: 0x8D8799))
         for (i, q) in points.enumerated() where i > 0 && i < n {
             let tint = colors[i % colors.count]
-            put(ball(0.13, tint, glow: tint, power: 1.4), root, q.x, q.y - 0.16, q.z)
+            put(ball(0.12, tint, glow: tint, power: 0.75), root, q.x, q.y - 0.15, q.z)
         }
     }
 
@@ -582,8 +626,8 @@ final class OutdoorBuilder {
         if let cached = materials[key] { return cached }
         let size = CGSize(width: 256, height: 256)
         let local = OutdoorBuilder(); local.reseed(7)
-        let image = UIGraphicsImageRenderer(size: size).image { context in
-            Self.color(grout).setFill(); context.fill(CGRect(origin: .zero, size: size))
+        let image = OutdoorPaint.image(width: 256, height: 256) { context in
+            context.setFillColor(Self.color(grout).cgColor); context.fill(CGRect(origin: .zero, size: size))
             let rows = 4, columns = 2
             let rowHeight = size.height / CGFloat(rows), width = size.width / CGFloat(columns)
             for row in 0..<rows {
@@ -591,15 +635,34 @@ final class OutdoorBuilder {
                 for column in -1...columns {
                     let rect = CGRect(x: CGFloat(column) * width + offset + 5, y: CGFloat(row) * rowHeight + 5,
                                       width: width - 10, height: rowHeight - 10)
-                    Self.color(stone[Int(local.next() * Float(stone.count - 1) + 0.5)]).setFill()
-                    UIBezierPath(roundedRect: rect, cornerRadius: 9).fill()
+                    OutdoorPaint.fillRounded(context, rect, radius: 9, stone[Int(local.next() * Float(stone.count - 1) + 0.5)])
                 }
             }
         }
         let material = SCNMaterial()
         material.diffuse.contents = image
         material.diffuse.wrapS = .repeat; material.diffuse.wrapT = .repeat
-        material.diffuse.contentsTransform = SCNMatrix4MakeScale(repeats.0, repeats.1, 1)
+        material.diffuse.contentsTransform = SCNMatrix4MakeScale(SCNFloat(repeats.0), SCNFloat(repeats.1), 1)
+        material.lightingModel = .physicallyBased; material.roughness.contents = 0.9; material.metalness.contents = 0
+        materials[key] = material
+        return material
+    }
+
+    /// Square tiles in two tones as one repeating picture.
+    func tileMaterial(_ a: UInt, _ b: UInt, grout: UInt, repeats: (Float, Float)) -> SCNMaterial {
+        let key = "tiles/\(a)/\(b)/\(grout)/\(repeats.0)/\(repeats.1)"
+        if let cached = materials[key] { return cached }
+        let image = OutdoorPaint.image(width: 128, height: 128) { context in
+            context.setFillColor(Self.color(Self.soften(grout)).cgColor); context.fill(CGRect(x: 0, y: 0, width: 128, height: 128))
+            for row in 0..<2 { for column in 0..<2 {
+                OutdoorPaint.fillRounded(context, CGRect(x: column * 64 + 2, y: row * 64 + 2, width: 60, height: 60), radius: 6,
+                                         Self.soften((row + column).isMultiple(of: 2) ? a : b))
+            } }
+        }
+        let material = SCNMaterial()
+        material.diffuse.contents = image
+        material.diffuse.wrapS = .repeat; material.diffuse.wrapT = .repeat
+        material.diffuse.contentsTransform = SCNMatrix4MakeScale(SCNFloat(repeats.0), SCNFloat(repeats.1), 1)
         material.lightingModel = .physicallyBased; material.roughness.contents = 0.9; material.metalness.contents = 0
         materials[key] = material
         return material
@@ -625,7 +688,7 @@ private extension OutdoorBuilder {
         floor.simdEulerAngles.x = -.pi / 2; root.addChildNode(floor)
         // The road: paving drawn as one surface (each picture tile is 2.4 × 3.6 stones).
         let road = SCNBox(width: 7.2, height: 0.08, length: 70, chamferRadius: 0)
-        let paving = pavingMaterial(stone: [0xE8DAC2, 0xDDCBAE, 0xE4D3B8, 0xEBDFCB], grout: 0xC9B79A, repeats: (3, 29))
+        let paving = pavingMaterial(stone: [0xEADDC8, 0xE3D4BB, 0xE7D9C1, 0xEDE1CE], grout: 0xD8C8AE, repeats: (3, 29))
         road.materials = [paving]
         let roadNode = SCNNode(geometry: road); roadNode.simdPosition = F3(0, 0.0, -12); root.addChildNode(roadNode)
         for side: Float in [-1, 1] {
@@ -644,13 +707,14 @@ private extension OutdoorBuilder {
             put(box(6, CGFloat(h), 7, 0.15, tint), root, x, h / 2, z)
             put(box(6.4, 0.4, 7.4, 0.12, Self.darker(tint, 0.8)), root, x, h + 0.2, z)
         }
-        for z: Float in [7, -3, -13] {
+        // lamps stand back on the pavement so they never fill the view in front of the walker
+        for z: Float in [3.5, -5.5, -14.5] {
             for side: Float in [-1, 1] {
-                put(cyl(0.09, 5.4, 0x3E5E52), root, side * 3.9, 2.92, z)
-                put(ball(0.3, 0xFFF1C4, glow: 0xFFE9A8, power: 1.2), root, side * 3.9, 5.75, z)
-                put(funnel(0, 0.34, 0.25, 0x3E5E52), root, side * 3.9, 6.1, z)
+                put(prism(0.16, 0.09, 5.4, 8, 0x6F9C8E), root, side * 4.5, 0.22, z)
+                put(ball(0.32, 0xFFF4D2, glow: 0xFFE9A8, power: 0.8), root, side * 4.5, 5.78, z)
+                put(funnel(0.05, 0.36, 0.22, 0x6F9C8E), root, side * 4.5, 6.12, z)
             }
-            stringLights(root, from: F3(-3.9, 5.5, z), to: F3(3.9, 5.5, z), sag: 0.9)
+            stringLights(root, from: F3(-4.5, 5.5, z), to: F3(4.5, 5.5, z), sag: 0.9)
         }
         // vending machine on the left sidewalk, facing the street
         let machine = SCNNode()
@@ -674,6 +738,13 @@ private extension OutdoorBuilder {
             for k in 0..<3 { put(ball(0.11, [0xFF8FB1, 0xFFE066, 0xFFFFFF][k]), root, x + 0.1, 1.15, z - 0.4 + Float(k) * 0.4) }
         }
 
+        // street trees in round planters, and clouds over the roofs
+        for (x, z, size): (Float, Float, Float) in [(-5.7, -9.6, 0.62), (5.7, -13.4, 0.66), (-5.6, 9.4, 0.6)] {
+            put(prism(0.75, 0.85, 0.5, 10, 0xD9A27C), root, x, 0.22, z)
+            roundTree(root, F3(x, 0.5, z), scale: size, tint: 0x7CC98A)
+        }
+        clouds(root, [(-38, 30, -95, 5), (20, 36, -110, 6), (55, 26, -80, 4.5), (-12, 42, -130, 5)])
+
         let spots = [
             PiyakOutdoorSpot(label: "반가워! 오늘도 함께해", x: 0.3, z: 1.0, facing: 0.35, pose: .greet, duration: 3.5),
             PiyakOutdoorSpot(label: "카페 앞에서 커피 향을 맡는 중", x: -2.9, z: 1.5, facing: -1.75, pose: .inspect, duration: 6),
@@ -695,8 +766,17 @@ private extension OutdoorBuilder {
         put(box(CGFloat(w), CGFloat(h), CGFloat(d), 0.12, wall), s, 0, h / 2, 0)
         put(box(CGFloat(w + 0.5), 0.45, CGFloat(d + 0.5), 0.12, roof), s, 0, h + 0.2, 0)
         put(box(CGFloat(w + 0.1), 0.5, 0.12, 0.04, Self.darker(wall, 0.9)), s, 0, 0.25, front + 0.04)
-        put(box(CGFloat(w * 0.5 + 0.3), 2.15, 0.1, 0.04, 0xFFFFFF), s, -w * 0.17, 1.65, front + 0.03)
-        put(box(CGFloat(w * 0.5), 1.85, 0.12, 0.03, 0xCFEFF7, glow: 0xFFF0C8, power: 0.35), s, -w * 0.17, 1.65, front + 0.06)
+        // shop window: soft blue glass in a pale frame, with goods on a shelf behind the bars
+        put(box(CGFloat(w * 0.5 + 0.36), 2.2, 0.12, 0.05, 0xFFFBF2), s, -w * 0.17, 1.65, front + 0.03)
+        put(box(CGFloat(w * 0.5), 1.85, 0.1, 0.03, 0xB5DCE8), s, -w * 0.17, 1.65, front + 0.07)
+        put(box(CGFloat(w * 0.5), 0.07, 0.08, 0.02, 0xFFFBF2), s, -w * 0.17, 1.9, front + 0.12)
+        for k in [-1, 1] { put(box(0.07, 1.85, 0.08, 0.02, 0xFFFBF2), s, -w * 0.17 + Float(k) * w * 0.085, 1.65, front + 0.12) }
+        put(box(CGFloat(w * 0.5 - 0.2), 0.08, 0.16, 0.03, 0xE2B98F), s, -w * 0.17, 1.02, front + 0.13)
+        for k in 0..<5 {
+            let x = -w * 0.17 - w * 0.2 + Float(k) * w * 0.1
+            if k.isMultiple(of: 2) { put(ball(0.17, k == 2 ? stripes.0 : 0xFFE9A8), s, x, 1.23, front + 0.14) }
+            else { put(box(0.26, 0.34, 0.1, 0.05, Self.darker(stripes.0, 0.85)), s, x, 1.23, front + 0.14) }
+        }
         put(box(1.3, 2.5, 0.12, 0.05, Self.darker(stripes.0, 0.72)), s, w * 0.3, 1.25, front + 0.06)
         put(ball(0.07, 0xF5D36B), s, w * 0.3 - 0.4, 1.25, front + 0.16)
         let n = 8
@@ -704,7 +784,13 @@ private extension OutdoorBuilder {
             let x = -w / 2 + (Float(i) + 0.5) * w / Float(n)
             put(box(CGFloat(w / Float(n)), 0.08, 1.4, 0.02, i.isMultiple(of: 2) ? stripes.0 : stripes.1), s, x, 3.25, front + 0.62, pitch: 0.38)
         }
-        put(box(CGFloat(w), 0.32, 0.06, 0.02, stripes.0), s, 0, 2.86, front + 1.27)
+        // scalloped edge under the awning
+        for i in 0..<n {
+            let x = -w / 2 + (Float(i) + 0.5) * w / Float(n)
+            let scallop = cyl(CGFloat(w / Float(n) / 2), 0.07, i.isMultiple(of: 2) ? stripes.0 : stripes.1)
+            put(scallop, s, x, 2.99, front + 1.27, pitch: .pi / 2)
+            scallop.simdScale = F3(1, 1, 0.42)
+        }
         put(cyl(0.78, 0.14, 0xFFFDF5), s, 0, 4.45, front + 0.12, pitch: .pi / 2)
         put(ring(0.78, 0.06, stripes.0), s, 0, 4.45, front + 0.12, pitch: .pi / 2)
         put(icon, s, 0, 4.45, front + 0.32)

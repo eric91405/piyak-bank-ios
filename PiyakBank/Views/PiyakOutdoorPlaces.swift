@@ -1,6 +1,5 @@
 import SceneKit
 import simd
-import UIKit
 
 // The three places after the street. Same parts box as the street: everything is
 // built from code, then baked into one mesh per material.
@@ -13,8 +12,9 @@ extension OutdoorBuilder {
         reseed(202)
         ground = { x, z in 0.1 * sin(x * 0.3 + 1) * cos(z * 0.25) + 0.06 * sin(z * 0.5 + x * 0.2) }
         let root = SCNNode()
-        terrain(root, size: 90, cells: 40, tint: 0xA6D86F, center: F3(0, 0, -10))
-        farHills(root, tints: [0x9BD39A, 0x8CCB8A, 0xA8DCA0], z: -70)
+        terrain(root, size: 90, cells: 40, tint: 0xA3D184, center: F3(0, 0, -10))
+        farHills(root, tints: [0x9FD3A2, 0x8FC996, 0xAEDDAB], z: -70)
+        clouds(root, [(-44, 20, -110, 4), (12, 24, -130, 5), (52, 18, -100, 3.6), (-10, 15, -85, 2.6)])
         pathRibbon(root, [F3(0.4, 0, 19), F3(-0.3, 0, 8), F3(0.2, 0, 0), F3(-0.2, 0, -8), F3(0.6, 0, -16)], width: 2.4)
 
         func bed(_ x: Float, _ crop: (SCNNode) -> Void) {
@@ -59,14 +59,20 @@ extension OutdoorBuilder {
         }
         for x: Float in [-7.6, 7.6] { for y: Float in [0.5, 1.0] { put(box(0.1, 0.12, 17, 0.03, 0xD9AD7E), root, x, y + 0.05, -3.5) } }
         for sx: Float in [-1, 1] { for y: Float in [0.5, 1.0] { put(box(6.0, 0.12, 0.1, 0.03, 0xD9AD7E), root, sx * 4.6, y + 0.05, -12) } }
-        // sunflowers behind the back fence
+        // sunflowers behind the back fence: a ring of petals round a seed head, leaves on the stem
         for x in stride(from: Float(-7), through: Float(7), by: 1.4) {
-            let h = rand(2.2, 2.9)
-            put(prism(0.06, 0.05, h, 5, 0x4FA85A), root, x, height(x, -13.2), -13.2)
+            let h = rand(2.2, 2.9), y = height(x, -13.2)
+            put(prism(0.07, 0.055, h, 6, 0x5FAE66), root, x, y, -13.2)
+            for (side, at): (Float, Float) in [(-1, 0.45), (1, 0.62)] {
+                put(ellipsoid(0.34, 0.05, 0.17, 0x6DBB70), root, x + side * 0.3, y + h * at, -13.2, roll: side * 0.5)
+            }
             let head = SCNNode()
-            put(cyl(0.48, 0.1, 0xFFC93C), head, 0, 0, 0, pitch: .pi / 2)
-            put(cyl(0.22, 0.14, 0x8A5A3C), head, 0, 0, 0.04, pitch: .pi / 2)
-            head.simdPosition = F3(x, height(x, -13.2) + h, -13.1)
+            for k in 0..<11 {
+                let a = Float(k) / 11 * 2 * .pi
+                put(ellipsoid(0.2, 0.11, 0.05, 0xFFCB45), head, cos(a) * 0.36, sin(a) * 0.36, 0, roll: a)
+            }
+            put(ellipsoid(0.27, 0.27, 0.1, 0x9A6A45), head, 0, 0, 0.03)
+            head.simdPosition = F3(x, y + h, -13.1)
             head.simdEulerAngles = F3(-0.2, rand(-0.3, 0.3), 0)
             root.addChildNode(head)
         }
@@ -94,11 +100,23 @@ extension OutdoorBuilder {
         pineTree(root, F3(-13, 0, -4)); roundTree(root, F3(-12.5, 0, 6), scale: 0.9, tint: 0x6FC765)
         bush(root, F3(10, 0, 4), scale: 0.9, flowers: 0xFFFFFF); bush(root, F3(-10, 0, 9), scale: 0.8, flowers: 0xFF8FB1)
         var placed = 0
-        while placed < 80 {
+        while placed < 60 {
             let x = rand(-22, 22), z = rand(-24, 16)
             if (abs(x) < 8.2 && z > -13.5 && z < 5.5) || abs(x) < 1.8 { continue }
-            grassTuft(root, F3(x, 0, z), tint: next() > 0.5 ? 0x7FCB5B : 0x92D66A); placed += 1
+            grassTuft(root, F3(x, 0, z), tint: next() > 0.5 ? 0x8CC673 : 0x97CF7C); placed += 1
         }
+        // wild flowers along the path and a watering can by the first bed
+        for (x, z, tint): (Float, Float, UInt) in [(-1.9, 8.6, 0xFFFFFF), (2.0, 10.4, 0xFFB7C8), (-2.2, 12.2, 0xFFE28A), (1.9, 6.4, 0xFFFFFF),
+                                                    (-9.2, 3.0, 0xFFB7C8), (9.4, -1.5, 0xFFE28A), (2.3, 13.6, 0xD9C8FF)] {
+            flower(root, F3(x, height(x, z), z), tint, height: 0.5)
+            flower(root, F3(x + 0.4, height(x + 0.4, z + 0.3), z + 0.3), tint, height: 0.38)
+        }
+        let can = SCNNode()
+        put(prism(0.3, 0.26, 0.5, 8, 0x8EC5E6), can, 0, 0, 0)
+        put(prism(0.05, 0.04, 0.5, 6, 0x8EC5E6), can, 0.28, 0.18, 0, roll: -0.9)
+        put(ellipsoid(0.1, 0.03, 0.1, 0x7AB3D6), can, 0.68, 0.5, 0, roll: -0.9)
+        put(ring(0.17, 0.035, 0x7AB3D6), can, -0.3, 0.3, 0, pitch: .pi / 2)
+        place(can, root, F3(-1.5, height(-1.5, 3.4), 3.4), yaw: 0.6)
 
         let spots = [
             PiyakOutdoorSpot(label: "반가워! 오늘도 함께해", x: -0.2, z: 2.2, facing: 0.3, pose: .greet, duration: 3.5),
@@ -121,9 +139,9 @@ extension OutdoorBuilder {
         reseed(303)
         ground = { _, _ in 0.05 }
         let root = SCNNode()
-        for i in -5..<5 { for j in -6..<6 {
-            put(box(1.96, 0.1, 1.96, 0.04, (i + j).isMultiple(of: 2) ? 0xE4DFD6 : 0xD7D1C7), root, Float(i) * 2 + 1, 0, Float(j) * 2 + 1)
-        } }
+        let tiles = SCNBox(width: 20, height: 0.1, length: 24, chamferRadius: 0)
+        tiles.materials = [tileMaterial(0xE9E3D9, 0xDED7CC, grout: 0xD2CABD, repeats: (5, 6))]
+        put(SCNNode(geometry: tiles), root, 0, 0, 0)
         put(box(20.4, 30, 24.4, 0.2, 0xE8DFD2), root, 0, -15.06, 0)
         put(box(20.4, 1.2, 0.45, 0.08, 0xEFE8DC), root, 0, 0.6, -12)
         for sx: Float in [-1, 1] { put(box(0.45, 1.2, 24.4, 0.08, 0xEFE8DC), root, sx * 10, 0.6, 0) }
@@ -133,17 +151,19 @@ extension OutdoorBuilder {
         let tints: [UInt] = [0xF7D9C4, 0xCFE3F5, 0xE3D9F7, 0xF5E6B8, 0xCDEBDD, 0xF7D3DC]
         var k = 0
         while k < 40 {
-            let x = rand(-70, 70), z = rand(-110, -18)
-            if abs(x) < 12 && z > -22 { continue }
-            let w = rand(5, 10), d = rand(5, 10), h = rand(4, 30)
+            let x = rand(-130, 130), z = rand(-170, -48)
+            let w = rand(8, 15), d = rand(8, 14), h = rand(-14, 9) + (next() > 0.8 ? 9 : 0)
             let tint = tints[k % tints.count]
             tower(root, x: x, z: z, w: w, d: d, h: h, tint: tint)
             k += 1
         }
         for sx: Float in [-1, 1] { for j in 0..<5 {
-            let z = Float(j) * -14 + 10, w = rand(6, 9), h = rand(-6, 8)
-            tower(root, x: sx * rand(20, 26), z: z, w: w, d: 9, h: h, tint: tints[(j + (sx > 0 ? 2 : 0)) % tints.count], cap: false)
+            let z = Float(j) * -14 + 10, w = rand(6, 9), h = rand(-9, -2.5)
+            tower(root, x: sx * rand(21, 27), z: z, w: w, d: 9, h: h, tint: tints[(j + (sx > 0 ? 2 : 0)) % tints.count], cap: true)
         } }
+        // the low sun and evening clouds
+        put(ball(11, 0xFFE2B0, glow: 0xFFD9A0, power: 0.9), root, -46, 7, -230)
+        clouds(root, [(-70, 34, -190, 9), (30, 44, -210, 11), (95, 30, -170, 8), (-10, 58, -220, 9)], tint: 0xFFE4DC, glow: 0xFFD2CC)
         // wooden platform with cushion and tea
         let platform = SCNNode()
         put(box(3.6, 0.32, 2.7, 0.06, 0xD9A066), platform, 0, 0.75, 0)
@@ -199,9 +219,10 @@ extension OutdoorBuilder {
         // front: deck chairs, low table, planter box, mat
         func deckChair(_ p: F3, _ yaw: Float, _ tint: UInt) {
             let n = SCNNode()
-            put(box(0.9, 0.08, 1.5, 0.03, tint), n, 0, 0.42, 0.15, pitch: -0.12)
-            put(box(0.9, 0.08, 1.0, 0.03, tint), n, 0, 0.82, -0.7, pitch: -1.05)
-            for (x, z) in [(Float(-0.4), Float(0.75)), (0.4, 0.75), (-0.4, -0.55), (0.4, -0.55)] { put(box(0.07, 0.44, 0.07, 0.02, 0xB07A4F), n, x, 0.22, z) }
+            put(box(0.98, 0.2, 1.5, 0.09, tint), n, 0, 0.5, 0.15, pitch: -0.1)
+            put(box(0.98, 0.2, 1.1, 0.09, tint), n, 0, 0.92, -0.72, pitch: -1.0)
+            put(box(0.7, 0.16, 0.34, 0.07, 0xFFF6E8), n, 0, 1.2, -0.84, pitch: -1.0)
+            for (x, z) in [(Float(-0.4), Float(0.75)), (0.4, 0.75), (-0.4, -0.55), (0.4, -0.55)] { put(prism(0.06, 0.05, 0.46, 6, 0xC08D62), n, x, 0, z) }
             place(n, root, p, yaw: yaw)
         }
         deckChair(F3(-1.9, 0.05, 7.8), 2.75, 0x8FDCC2); deckChair(F3(0.6, 0.05, 8.3), 3.0, 0xFFB59A)
@@ -243,12 +264,10 @@ extension OutdoorBuilder {
         if let cached = materials[key] { return cached }
         let material = SCNMaterial()
         material.lightingModel = .physicallyBased; material.roughness.contents = 0.9; material.metalness.contents = 0
-        let size = CGSize(width: 64, height: 64)
-        material.diffuse.contents = UIGraphicsImageRenderer(size: size).image { context in
-            Self.color(tint).setFill(); context.fill(CGRect(origin: .zero, size: size))
-            Self.color(0xF4FAFF).setFill()
+        material.diffuse.contents = OutdoorPaint.image(width: 64, height: 64) { context in
+            context.setFillColor(Self.color(tint).cgColor); context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
             for (x, y) in [(10, 10), (38, 10), (10, 38), (38, 38)] {
-                UIBezierPath(roundedRect: CGRect(x: x, y: y, width: 16, height: 18), cornerRadius: 2).fill()
+                OutdoorPaint.fillRounded(context, CGRect(x: x, y: y, width: 16, height: 18), radius: 2, 0xF4FAFF)
             }
         }
         material.diffuse.wrapS = .repeat; material.diffuse.wrapT = .repeat
@@ -265,18 +284,35 @@ extension OutdoorBuilder {
         let root = SCNNode()
         terrain(root, size: 90, cells: 40, tint: 0x86C36A, center: F3(0, 0, -10))
         // clearing
+        // The clearing is laid in rings that follow the ground, so the grass never shows through it.
         var clearing: [(F3, F3, F3)] = []
         let center = F3(0.2, 0, -0.4)
-        func edge(_ i: Int) -> F3 {
-            let a = Float(i % 20) / 20 * 2 * .pi, r = 7.0 + 0.6 * sin(3 * a) + 0.4 * sin(7 * a + 1)
+        let rings = 6, spokes = 24
+        func patch(_ ring: Int, _ i: Int) -> F3 {
+            let a = Float(i % spokes) / Float(spokes) * 2 * .pi
+            let r = (7.0 + 0.6 * sin(3 * a) + 0.4 * sin(7 * a + 1)) * Float(ring) / Float(rings)
             let x = center.x + cos(a) * r, z = center.z + sin(a) * r * 0.85
             return F3(x, height(x, z) + 0.05, z)
         }
-        for i in 0..<20 { clearing.append((F3(center.x, height(center.x, center.z) + 0.05, center.z), edge(i), edge(i + 1))) }
-        root.addChildNode(mesh(clearing, 0xCDA77B, outward: { _ in F3(0, 1, 0) }, rough: 0.95))
-        for (x, h, tint) in [(Float(-70), Float(30), UInt(0x9C8CC9)), (-30, 38, 0x8F82C2), (15, 32, 0xA394CF), (55, 40, 0x8A7EBF), (90, 28, 0x9C8CC9)] {
-            place(spike(rand(26, 34), h, 7, tint), root, F3(x, -3, -110 + rand(-10, 10)))
+        for i in 0..<spokes {
+            clearing.append((patch(0, 0), patch(1, i), patch(1, i + 1)))
+            for ring in 1..<rings {
+                clearing += [(patch(ring, i), patch(ring + 1, i), patch(ring + 1, i + 1)),
+                             (patch(ring, i), patch(ring + 1, i + 1), patch(ring, i + 1))]
+            }
         }
+        root.addChildNode(mesh(clearing, 0xCDA77B, outward: { _ in F3(0, 1, 0) }, rough: 0.95))
+        // two rows of rounded ridges, the farther one paler, with the moon and first stars above
+        for (x, h, w): (Float, Float, Float) in [(-95, 9, 46), (-40, 13, 52), (20, 10, 48), (75, 14, 54), (125, 9, 44)] {
+            place(blob(F3(w, h, 22), 0xB3A2DC, jitter: 0.1, subdiv: 2, flatBottom: true), root, F3(x, 1.5, -150 + rand(-6, 6)))
+        }
+        for (x, h, w): (Float, Float, Float) in [(-70, 6, 38), (-15, 8, 44), (45, 6.5, 40), (100, 7.5, 40)] {
+            place(blob(F3(w, h, 18), 0x9585C8, jitter: 0.1, subdiv: 2, flatBottom: true), root, F3(x, 1, -108 + rand(-6, 6)))
+        }
+        // the visible sky is a narrow band above the ridges, so the moon and stars sit low in it
+        put(ball(4.2, 0xFFF6DC, glow: 0xFFF1C8, power: 0.9), root, 34, 20, -190)
+        for _ in 0..<24 { put(ball(CGFloat(rand(0.22, 0.4)), 0xFFFBE8, glow: 0xFFF6D2, power: 1.0), root, rand(-110, 110), rand(15, 34), -185) }
+        clouds(root, [(-52, 19, -170, 4.5), (84, 17, -160, 4)], tint: 0xF3C3D2, glow: 0xE9A9C0)
         var trees = 0
         while trees < 30 {
             let a = rand(0, 6.28), r = rand(10, 26)
@@ -285,14 +321,35 @@ extension OutdoorBuilder {
             if next() > 0.25 { pineTree(root, F3(x, 0, z), scale: rand(0.9, 1.4)) } else { roundTree(root, F3(x, 0, z), scale: rand(0.8, 1.1), tint: 0x58AE62) }
             trees += 1
         }
-        // tent
+        // tent: one curved skin over a ridge, a round door and guy ropes
         let tent = SCNNode()
-        let slope = atan2(Float(2.5), Float(1.9)), panel = sqrt(Float(2.5 * 2.5 + 1.9 * 1.9))
-        for s: Float in [-1, 1] { put(box(CGFloat(panel), 0.08, 3.6, 0.03, 0xF49A5B), tent, s * 0.95, 1.25, 0, roll: s * -slope) }
-        tent.addChildNode(mesh([(F3(-1.9, 0, 1.8), F3(1.9, 0, 1.8), F3(0, 2.5, 1.8))], 0xF7B07A, outward: { _ in F3(0, 0, 1) }))
-        tent.addChildNode(mesh([(F3(-0.75, 0, 1.83), F3(0.75, 0, 1.83), F3(0, 1.6, 1.83))], 0x6B3B2A, outward: { _ in F3(0, 0, 1) }))
-        tent.addChildNode(mesh([(F3(-1.9, 0, -1.8), F3(1.9, 0, -1.8), F3(0, 2.5, -1.8))], 0xF7B07A, outward: { _ in F3(0, 0, -1) }))
-        put(cyl(0.05, 0.4, 0xFFF4E2), tent, 0, 2.7, 1.8)
+        func arch(_ t: Float, _ z: Float, _ grow: Float = 1) -> F3 {
+            // t runs 0…1 from the left hem over the ridge to the right hem
+            let a = (t - 0.5) * .pi
+            return F3(sin(a) * 2.0 * grow, pow(cos(a), 0.8) * 2.5 * grow, z)
+        }
+        var skin: [(F3, F3, F3)] = [], ends: [(F3, F3, F3)] = []
+        let steps = 14
+        for i in 0..<steps {
+            let t0 = Float(i) / Float(steps), t1 = Float(i + 1) / Float(steps)
+            for (z0, z1) in [(Float(-1.9), Float(0)), (0, 1.9)] {
+                skin += [(arch(t0, z0), arch(t1, z1), arch(t1, z0)), (arch(t0, z0), arch(t0, z1), arch(t1, z1))]
+            }
+            for z: Float in [-1.9, 1.9] { ends.append((F3(0, 0, z), arch(t0, z), arch(t1, z))) }
+        }
+        tent.addChildNode(mesh(skin, 0xF7A562, outward: { c in F3(c.x, c.y, 0) }, doubleSided: true))
+        tent.addChildNode(mesh(ends, 0xFFD9A8, outward: { c in F3(0, 0, c.z) }, glow: 0xFFC98F, power: 0.22, faceted: true))
+        var doorway: [(F3, F3, F3)] = []
+        for i in 0..<steps {
+            let t0 = Float(i) / Float(steps), t1 = Float(i + 1) / Float(steps)
+            doorway.append((F3(0, 0, 1.93), arch(t0, 1.93, 0.52), arch(t1, 1.93, 0.52)))
+        }
+        tent.addChildNode(mesh(doorway, 0x7A4A38, outward: { _ in F3(0, 0, 1) }, faceted: true))
+        tent.addChildNode(tube((0...steps).map { arch(Float($0) / Float(steps), 1.92) }, radius: 0.07, tint: 0xFFE9C9))
+        for (x, z): (Float, Float) in [(-3.0, 2.4), (3.0, 2.4), (-3.0, -2.4), (3.0, -2.4)] {
+            tent.addChildNode(tube([arch(x < 0 ? 0.22 : 0.78, z < 0 ? -1.7 : 1.7), F3(x, 0.05, z)], radius: 0.02, tint: 0xFFF4E2))
+            put(prism(0.06, 0.04, 0.3, 6, 0xC89B72), tent, x, 0, z)
+        }
         place(tent, root, F3(-4.6, height(-4.6, -2.8), -2.8), yaw: 0.55)
         // campfire
         let fireAt = F3(2.7, 0, 2.3)
@@ -301,20 +358,27 @@ extension OutdoorBuilder {
             let a = Float(i) / 9 * 2 * .pi
             place(blob(F3(0.32, 0.22, 0.28), i.isMultiple(of: 2) ? 0xA9A4B8 : 0xC1BCCE, jitter: 0.15, subdiv: 0), fire, F3(cos(a) * 0.95, 0.12, sin(a) * 0.95), yaw: a)
         }
-        for i in 0..<3 { put(prism(0.13, 0.13, 1.05, 6, 0x8B5A3C), fire, 0, 0.2, 0, yaw: Float(i) * 1.05, roll: .pi / 2 - 0.25) }
-        for (r, h, c) in [(Float(0.45), Float(1.15), UInt(0xFF8A3D)), (0.3, 0.85, 0xFFC94A), (0.17, 0.55, 0xFFF3A8)] {
-            put(spike(r, h, 6, c, glow: c, power: 1.05), fire, rand(-0.05, 0.05), 0.15, rand(-0.05, 0.05))
+        for i in 0..<3 { put(cyl(0.13, 1.1, 0x9A6A48), fire, 0, 0.22, 0, yaw: Float(i) * 1.05, roll: .pi / 2 - 0.22) }
+        // flames: three teardrops, the hottest in the middle
+        for (r, h, c, x, z): (Float, Float, UInt, Float, Float) in [(0.4, 1.2, 0xFF7E33, 0, 0), (0.26, 0.85, 0xFFAE3D, 0.14, 0.1), (0.24, 0.7, 0xFFAE3D, -0.16, -0.06), (0.15, 0.55, 0xFFE08A, 0, 0.04)] {
+            put(lathe([(0, 0), (r * 0.7, h * 0.06), (r, h * 0.26), (r * 0.82, h * 0.5), (r * 0.42, h * 0.76), (r * 0.12, h * 0.94), (0, h)], c, segments: 12, glow: c, power: 0.6),
+                fire, x, 0.2, z)
         }
         place(fire, root, F3(fireAt.x, height(fireAt.x, fireAt.z) + 0.05, fireAt.z))
         let fireLight = SCNNode(); fireLight.light = SCNLight()
         if let l = fireLight.light {
-            l.type = .omni; l.color = Self.color(0xFFA552); l.intensity = 320
-            l.attenuationStartDistance = 0.5; l.attenuationEndDistance = 6.5; l.attenuationFalloffExponent = 2
+            l.type = .omni; l.color = Self.color(0xFFA65A); l.intensity = 55
+            l.attenuationStartDistance = 0.6; l.attenuationEndDistance = 6.5; l.attenuationFalloffExponent = 2
         }
-        fireLight.simdPosition = F3(fireAt.x, 1.2, fireAt.z)
+        fireLight.simdPosition = F3(fireAt.x, 1.7, fireAt.z)
         // log seats
         for (p, yaw) in [(F3(5.2, 0, 3.4), Float(1.1)), (F3(3.4, 0, 5.0), Float(0.1))] {
-            put(prism(0.38, 0.38, 2.2, 7, 0xA8714A), root, p.x, height(p.x, p.z) + 0.36, p.z, yaw: yaw, roll: .pi / 2)
+            let log = SCNNode()
+            put(cyl(0.38, 2.2, 0xA8714A), log, 0, 0, 0)
+            for end: Float in [-1, 1] {
+                put(cyl(0.33, 0.04, 0xE6C49A), log, 0, end * 1.1, 0); put(cyl(0.16, 0.05, 0xD4AC80), log, 0, end * 1.1, 0)
+            }
+            put(log, root, p.x, height(p.x, p.z) + 0.36, p.z, yaw: yaw, roll: .pi / 2)
         }
         // hammock between two trees
         let ta = F3(6.4, 0, -5.8), tb = F3(10.4, 0, -3.0)
@@ -349,7 +413,7 @@ extension OutdoorBuilder {
             if simd_distance(F3(x, 0, z * 1.15), F3(center.x, 0, center.z)) < 7.5 { continue }
             grassTuft(root, F3(x, 0, z), tint: next() > 0.5 ? 0x6FB84F : 0x7FC35C); tufts += 1
         }
-        for _ in 0..<16 { put(ball(CGFloat(rand(0.05, 0.08)), 0xFFF3A0, glow: 0xFFF08A, power: 2), root, rand(-8, 9), rand(0.8, 3.2), rand(-6, 6)) }
+        for _ in 0..<14 { put(ball(CGFloat(rand(0.04, 0.06)), 0xFFF3A0, glow: 0xFFF08A, power: 1.3), root, rand(-8, 9), rand(0.8, 3.2), rand(-6, 6)) }
         // front: picnic blanket, backpack, cooler, flowers
         let blanket = SCNNode()
         for i in 0..<4 { for j in 0..<3 { put(box(0.6, 0.04, 0.6, 0.01, (i + j).isMultiple(of: 2) ? 0xFFD36B : 0xFFF4E2), blanket, Float(i) * 0.6 - 0.9, 0, Float(j) * 0.6 - 0.6) } }
@@ -380,8 +444,8 @@ extension OutdoorBuilder {
             PiyakOutdoorSpot(label: "피크닉 매트에서 책 읽는 중", x: -2.4, z: 5.6, facing: 0.3, pose: .read, duration: 8),
         ]
         return Layout(world: root, sky: [0xFFC59A, 0xF0A9B8, 0xA98FD0, 0x6F72C2], fog: 0xEDB8C0, fogStart: 30, fogEnd: 120,
-                      light: Light(sun: 560, sunColor: 0xFFC18A, ambient: 380, ambientColor: 0xCFCBFF,
-                                   angles: F3(-0.38, -1.1, 0), fill: 0xB9B6FF, fillPower: 220),
+                      light: Light(sun: 620, sunColor: 0xFFC79A, ambient: 430, ambientColor: 0xD9D2FF,
+                                   angles: F3(-0.62, -1.0, 0), fill: 0xC3BEFF, fillPower: 240, shadow: 0x4A3F7A, shadowStrength: 0.55),
                       home: SIMD2(0.5, 1.4), homeYaw: 0.4, follow: 0.75,
                       walkLabel: "숲속 캠핑장을 걷는 중", spots: spots, ground: ground, extraLights: [fireLight])
     }
