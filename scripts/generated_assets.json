@@ -83,7 +83,7 @@
     "wallDeco.window"
   ],
   "sources" : {
-    "PiyakBank\/Views\/PiyakScene.swift" : "d9cad987c96c676b4c31d4cc5f146578081e3e0d328efe7c4f8eca5241c5766d",
+    "PiyakBank\/Views\/PiyakScene.swift" : "9fd7ca08db7cbb36b6f44f398ef6519a804cede76f619b55ee716d48944c124a",
     "scripts\/GenerateAssets.swift" : "46bfb1e335e440c5868cab44fcc2e9e4166024ce4410f9d81d0bb68c1e0abd5a"
   }
 }

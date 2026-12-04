@@ -34,10 +34,18 @@ enum PiyakScene {
         root.addChildNode(ambient)
         let light = SCNNode(); light.light = SCNLight(); light.light?.type = .directional
         light.light?.intensity = 650; light.light?.castsShadow = true
-        light.light?.shadowMode = .deferred; light.light?.shadowColor = color(0x43336E, alpha: 0.22)
-        light.light?.shadowRadius = 8; light.light?.shadowSampleCount = 16
-        light.light?.orthographicScale = 8
-        light.eulerAngles = SCNVector3(-0.85, -0.6, -0.2); root.addChildNode(light)
+        // The automatic shadow projection drew nothing on iOS, so the area is fixed by hand:
+        // a square around the room, seen from a light placed back along its own direction.
+        // Light comes over the open right side, so walls never shade the room they enclose.
+        light.light?.shadowMode = .forward; light.light?.shadowColor = color(0x43336E, alpha: 0.6)
+        light.light?.shadowRadius = 5; light.light?.shadowSampleCount = 16
+        light.light?.shadowMapSize = CGSize(width: 2048, height: 2048)
+        light.light?.automaticallyAdjustsShadowProjection = false
+        light.light?.orthographicScale = 5.4; light.light?.zNear = 1; light.light?.zFar = 30
+        let toward = simd_normalize(V(-0.53, -0.81, -0.30))
+        light.simdPosition = V(0, 0.9, 0) - toward * 13
+        light.look(at: SCNVector3(0, 0.9, 0))
+        root.addChildNode(light)
         let fill = SCNNode(); fill.light = SCNLight(); fill.light?.type = .omni
         fill.light?.intensity = 120; fill.position = SCNVector3(4, 2, 5); root.addChildNode(fill)
 
@@ -89,42 +97,58 @@ enum PiyakScene {
 
     private static func room(_ root: SCNNode, equipped: [String: String]) {
         let theme = equipped["bg"] ?? "bg.cozy_cream"
-        let wall: UInt
+        let wall: UInt, curtain: UInt
         switch theme {
-        case "bg.night_sky": wall = 0x7880BC
-        case "bg.sky_blue": wall = 0xBCE5F5
-        case "bg.sakura_pink": wall = 0xF8CEDE
-        case "bg.lavender": wall = 0xD8CCF4
-        case "bg.mint_garden": wall = 0xB9E6D0
-        case "bg.forest": wall = 0x9AC8AD
-        case "bg.ocean": wall = 0x9CDADA
-        case "bg.sunset": wall = 0xFAC69E
-        default: wall = 0xF3E5CB
+        case "bg.night_sky": wall = 0x7880BC; curtain = 0xF3D79A
+        case "bg.sky_blue": wall = 0xBCE5F5; curtain = 0xFFF1BF
+        case "bg.sakura_pink": wall = 0xF8CEDE; curtain = 0xFFF7EE
+        case "bg.lavender": wall = 0xD8CCF4; curtain = 0xFFF0D2
+        case "bg.mint_garden": wall = 0xB9E6D0; curtain = 0xFFE7B5
+        case "bg.forest": wall = 0x9AC8AD; curtain = 0xF4E3B4
+        case "bg.ocean": wall = 0x9CDADA; curtain = 0xFDF6E6
+        case "bg.sunset": wall = 0xFAC69E; curtain = 0xE99C8B
+        default: wall = 0xF3E5CB; curtain = 0xF2B7A2
         }
+        let trim: UInt = 0xFFF8EA, panel: UInt = 0xFAEEDB
+        // The floor slab stays the first model in the room: exported scenes are checked against it.
         add(box(4.8, 0.3, 3.9, 0.14, 0xE8C6A0), to: root, at: (0, -0.18, 0))
+        // Boards lie on the slab with a darker strip showing through the joints.
+        add(box(4.5, 0.012, 3.6, 0, 0xCBA47E), to: root, at: (0, -0.026, -0.01))
+        let boards: [UInt] = [0xECCDA8, 0xE5C39B, 0xEFD2AF, 0xE8C8A2]
+        for i in 0..<8 {
+            add(box(0.535, 0.03, 3.6, 0.012, boards[i % 4]), to: root, at: (-2.25 + 0.28125 + Float(i) * 0.5625, -0.017, -0.01))
+        }
+        // Two full walls with a pale cap; the room stays open towards the viewer.
         add(box(4.8, 2.95, 0.15, 0.05, wall), to: root, at: (0, 1.18, -1.9))
-        add(box(0.15, 1.3, 3.9, 0.05, wall), to: root, at: (-2.33, 0.42, 0))
-        add(box(4.62, 0.16, 0.065, 0.025, 0xFFF6DF), to: root, at: (0, 0.07, -1.78))
-        add(box(0.065, 0.16, 3.65, 0.025, 0xFFF6DF), to: root, at: (-2.23, 0.07, 0))
-        for x in stride(from: -1.8, through: 1.8, by: 0.6) {
-            add(box(0.009, 0.005, 3.64, 0, 0xD5B38D), to: root, at: (Float(x), -0.025, 0))
+        add(box(0.15, 2.95, 3.9, 0.05, wall), to: root, at: (-2.33, 1.18, 0))
+        add(box(4.86, 0.09, 0.21, 0.04, trim), to: root, at: (0, 2.665, -1.9))
+        add(box(0.21, 0.09, 3.96, 0.04, trim), to: root, at: (-2.33, 2.665, 0))
+        // Panelling to chair-rail height, with a skirting board below and battens across it.
+        let rail: Float = 0.80
+        add(box(4.6, CGFloat(rail), 0.04, 0.012, panel), to: root, at: (0.05, rail / 2 - 0.01, -1.806))
+        add(box(4.6, 0.07, 0.075, 0.03, trim), to: root, at: (0.05, rail, -1.79))
+        add(box(4.6, 0.15, 0.07, 0.028, trim), to: root, at: (0.05, 0.062, -1.79))
+        for x in stride(from: Float(-1.69), through: 2.25, by: 0.5625) {
+            add(box(0.05, CGFloat(rail - 0.19), 0.055, 0.016, trim), to: root, at: (x, rail / 2 + 0.03, -1.80))
         }
-        let night = theme == "bg.night_sky"
-        add(box(1.3, 1.5, 0.15, 0.075, 0xFFFFF3), to: root, at: (0.42, 1.65, -1.76))
-        add(box(1.08, 1.28, 0.04, 0.018, night ? 0x343C6B : 0xB8E7F2), to: root, at: (0.42, 1.65, -1.66))
-        add(sphere(0.16, night ? 0xFFF2B7 : 0xFFE684), to: root, at: (0.66, 1.96, -1.58))
-        if night {
-            for p: (Float, Float) in [(-0.01, 1.94), (0.2, 2.14), (0.76, 1.49), (0.1, 1.31)] {
-                add(star(radius: 0.045, depth: 0.015, tint: 0xFFF5CE), to: root, at: (p.0, p.1, -1.59))
-            }
-        } else {
-            for x: Float in [0.08, 0.26, 0.4] {
-                add(ellipsoid(0.18, 0.07, 0.035, 0xF7FFFF), to: root, at: (x, 1.79, -1.58))
-            }
+        // The left wall has a door towards the front, so its panelling comes in two runs.
+        let door: Float = 1.0
+        for (from, to): (Float, Float) in [(-1.82, door - 0.53), (door + 0.53, 1.9)] {
+            let length = CGFloat(to - from); let middle = (from + to) / 2
+            add(box(0.04, CGFloat(rail), length, 0.012, panel), to: root, at: (-2.236, rail / 2 - 0.01, middle))
+            add(box(0.075, 0.07, length, 0.03, trim), to: root, at: (-2.22, rail, middle))
+            add(box(0.07, 0.15, length, 0.028, trim), to: root, at: (-2.22, 0.062, middle))
         }
-        add(box(1.17, 0.055, 0.095, 0.02, 0xFFFFF3), to: root, at: (0.42, 1.63, -1.57))
-        add(box(0.055, 1.28, 0.095, 0.02, 0xFFFFF3), to: root, at: (0.42, 1.65, -1.57))
-        add(box(1.42, 0.11, 0.38, 0.045, 0xFFF3D8), to: root, at: (0.42, 0.94, -1.62))
+        for z in stride(from: Float(-1.24), through: 0.3, by: 0.5625) {
+            add(box(0.055, CGFloat(rail - 0.19), 0.05, 0.016, trim), to: root, at: (-2.23, rail / 2 + 0.03, z))
+        }
+        add(box(0.07, 2.0, 1.04, 0.03, trim), to: root, at: (-2.235, 0.97, door))
+        add(box(0.06, 1.86, 0.86, 0.03, 0xE6B592), to: root, at: (-2.20, 0.92, door))
+        for y: Float in [0.48, 1.36] {
+            add(box(0.03, y < 1 ? 0.62 : 0.72, 0.62, 0.02, 0xDDA783), to: root, at: (-2.172, y, door))
+        }
+        add(sphere(0.052, 0xF0CB6A), to: root, at: (-2.14, 0.93, door - 0.3))
+        window(theme, curtain: curtain, trim: trim, on: root)
         if let id = equipped["rug"] { let model = rug(id); model.name = "room.rug"; root.addChildNode(model) }
         if let id = equipped["floorProp"] {
             let prop = floorProp(id); prop.name = "room.prop"
@@ -137,51 +161,278 @@ enum PiyakScene {
         if let id = equipped["wallDeco"] { let model = wallDecoration(id); model.name = "room.wall"; root.addChildNode(model) }
     }
 
+    /// The window is a shallow box in the back wall: the view sits behind the frame so the
+    /// bars hide its edges and shade it. Each background has its own view.
+    private static func window(_ theme: String, curtain: UInt, trim: UInt, on root: SCNNode) {
+        let x: Float = 1.25, y: Float = 1.66, w: Float = 1.34, h: Float = 1.36
+        let bottom = y - h / 2, back: Float = -1.80
+        let sky: UInt
+        switch theme {
+        case "bg.night_sky": sky = 0x343C6B
+        case "bg.sunset": sky = 0xFBC2A0
+        case "bg.sakura_pink": sky = 0xD6EEF6
+        case "bg.lavender": sky = 0xDDD8F6
+        case "bg.forest": sky = 0xCDEBDD
+        case "bg.mint_garden": sky = 0xCDEFF0
+        default: sky = 0xBDE7F4
+        }
+        add(box(CGFloat(w + 0.12), CGFloat(h + 0.12), 0.03, 0, sky), to: root, at: (x, y, back))
+        func hill(_ width: Float, _ height: Float, _ tint: UInt, at dx: Float, depth: Float) {
+            let reach = Double(w / 2 + 0.05)
+            let outline = (0...24).map { i -> CGPoint in
+                let a = Double(i) / 24 * .pi
+                let px = min(reach - Double(dx), max(-reach - Double(dx), cos(a) * Double(width) / 2))
+                return CGPoint(x: px, y: sin(a) * Double(height))
+            }
+            add(polygon(outline, depth: 0.03, tint: tint), to: root, at: (x + dx, bottom - 0.04, back + depth))
+        }
+        func cloud(_ dx: Float, _ dy: Float, _ scale: Float, _ tint: UInt = 0xFFFFFF) {
+            for (ox, oy, r): (Float, Float, Float) in [(-0.13, -0.02, 0.085), (0, 0.02, 0.115), (0.14, -0.025, 0.08)] {
+                add(ellipsoid(r * scale * 1.5, r * scale, 0.02, tint), to: root, at: (x + dx + ox * scale, y + dy + oy * scale, back + 0.035))
+            }
+        }
+        func disc(_ dx: Float, _ dy: Float, _ r: Float, _ tint: UInt) {
+            add(ellipsoid(r, r, 0.022, tint), to: root, at: (x + dx, y + dy, back + 0.03))
+        }
+        switch theme {
+        case "bg.night_sky":
+            disc(0.30, 0.34, 0.15, 0xFFF2B7); disc(0.37, 0.38, 0.13, sky)
+            for p: (Float, Float) in [(-0.42, 0.42), (-0.16, 0.22), (-0.45, 0.02), (0.05, 0.50), (0.44, -0.02)] {
+                add(star(radius: 0.045, depth: 0.012, tint: 0xFFF5CE), to: root, at: (x + p.0, y + p.1, back + 0.03))
+            }
+            hill(1.5, 0.34, 0x4B5590, at: -0.1, depth: 0.03)
+        case "bg.sunset":
+            disc(0.12, -0.36, 0.30, 0xFFE9A8)
+            cloud(-0.34, 0.34, 0.9, 0xFFE4D2)
+            hill(1.1, 0.40, 0xC98FA6, at: -0.34, depth: 0.045); hill(1.0, 0.27, 0xA9789C, at: 0.36, depth: 0.06)
+        case "bg.ocean":
+            disc(0.33, 0.33, 0.14, 0xFFE684); cloud(-0.28, 0.30, 1.0)
+            add(box(CGFloat(w + 0.1), CGFloat(h * 0.42), 0.02, 0, 0x7FCBD6), to: root, at: (x, bottom + h * 0.21, back + 0.03))
+            add(box(CGFloat(w + 0.1), 0.03, 0.022, 0, 0xD8F3F2), to: root, at: (x, bottom + h * 0.42, back + 0.032))
+            let sail = polygon([CGPoint(x: -0.11, y: 0), CGPoint(x: 0.11, y: 0), CGPoint(x: 0.02, y: 0.24)], depth: 0.016, tint: 0xFFF9EC)
+            add(sail, to: root, at: (x - 0.18, bottom + h * 0.42 + 0.05, back + 0.045))
+            add(box(0.28, 0.045, 0.02, 0.015, 0xE58E7C), to: root, at: (x - 0.18, bottom + h * 0.42 + 0.02, back + 0.047))
+        case "bg.forest":
+            disc(0.36, 0.38, 0.12, 0xFFF0A8)
+            hill(1.5, 0.30, 0x8CC7A0, at: 0, depth: 0.03)
+            for (dx, height): (Float, Float) in [(-0.44, 0.74), (-0.14, 0.92), (0.2, 0.66), (0.47, 0.84)] {
+                let tree = polygon([CGPoint(x: -0.17, y: 0), CGPoint(x: 0.17, y: 0), CGPoint(x: 0, y: Double(height))], depth: 0.022, tint: dx < 0 ? 0x5FA57F : 0x6FB58B)
+                add(tree, to: root, at: (x + dx, bottom + 0.06, back + 0.05))
+            }
+        case "bg.sakura_pink":
+            cloud(0.30, 0.38, 0.9)
+            hill(1.5, 0.30, 0xBDE2B4, at: 0, depth: 0.03)
+            add(box(0.07, 0.62, 0.02, 0.012, 0xA98274), to: root, at: (x - 0.26, bottom + 0.42, back + 0.045))
+            for (dx, dy, r): (Float, Float, Float) in [(-0.40, 0.14, 0.19), (-0.14, 0.20, 0.21), (-0.27, 0.36, 0.20), (-0.02, 0.02, 0.13)] {
+                disc(dx, dy, r, dx < -0.2 ? 0xF7B6CC : 0xFAC6D8)
+            }
+        case "bg.lavender":
+            disc(0.32, 0.36, 0.13, 0xFFF0B8); cloud(-0.30, 0.36, 0.9)
+            hill(1.2, 0.46, 0xB9A6E8, at: -0.30, depth: 0.03); hill(1.2, 0.34, 0xA590DA, at: 0.34, depth: 0.045)
+            hill(1.6, 0.18, 0x9DCBA9, at: 0, depth: 0.06)
+        case "bg.mint_garden":
+            disc(-0.34, 0.38, 0.12, 0xFFEFA6); cloud(0.26, 0.34, 1.0)
+            hill(1.3, 0.42, 0x9ED9B5, at: 0.30, depth: 0.03); hill(1.3, 0.30, 0x86CDA3, at: -0.32, depth: 0.045)
+            for (dx, tint): (Float, UInt) in [(-0.46, 0xF7A8B8), (-0.26, 0xFFE28A), (-0.05, 0xFFFFFF), (0.18, 0xF7A8B8), (0.40, 0xFFE28A)] {
+                add(ellipsoid(0.045, 0.045, 0.02, tint), to: root, at: (x + dx, bottom + 0.19 + (dx > 0 ? 0.08 : 0), back + 0.07))
+            }
+        default:
+            disc(0.33, 0.36, 0.15, 0xFFE684)
+            cloud(-0.30, 0.34, 1.05); cloud(0.12, 0.05, 0.75)
+            hill(1.3, 0.40, 0xA9DDB0, at: -0.32, depth: 0.03); hill(1.2, 0.28, 0x94D0A2, at: 0.36, depth: 0.045)
+        }
+        // Frame, glazing bars and sill stand in front of the view.
+        for side: Float in [-1, 1] {
+            add(box(CGFloat(w + 0.30), 0.15, 0.18, 0.05, trim), to: root, at: (x, y + side * (h / 2 + 0.055), back + 0.075))
+            add(box(0.15, CGFloat(h + 0.30), 0.18, 0.05, trim), to: root, at: (x + side * (w / 2 + 0.055), y, back + 0.075))
+        }
+        add(box(0.05, CGFloat(h), 0.05, 0.018, trim), to: root, at: (x, y, back + 0.105))
+        add(box(CGFloat(w), 0.05, 0.05, 0.018, trim), to: root, at: (x, y + 0.12, back + 0.105))
+        add(box(CGFloat(w + 0.52), 0.10, 0.36, 0.042, 0xFFF3D8), to: root, at: (x, bottom - 0.14, back + 0.19))
+        // Curtains hang from a rod as a few soft folds each side.
+        let rod = y + h / 2 + 0.22
+        root.addChildNode(tube([V(x - w / 2 - 0.42, rod, back + 0.24), V(x + w / 2 + 0.42, rod, back + 0.24)], radius: 0.026, tint: 0xC9A27E))
+        for side: Float in [-1, 1] {
+            add(sphere(0.05, 0xC9A27E), to: root, at: (x + side * (w / 2 + 0.42), rod, back + 0.24))
+            let drape = pleats(width: 0.36, height: 1.62, folds: 3, tint: curtain)
+            add(drape, to: root, at: (x + side * (w / 2 + 0.16) - 0.18, rod - 0.02, back + 0.24))
+            let band = ellipsoid(0.19, 0.035, 0.06, darker(curtain, by: 0.88))
+            add(band, to: root, at: (x + side * (w / 2 + 0.16), rod - 0.07, back + 0.245))
+        }
+    }
+
+    /// A hanging cloth with soft folds: its top-left corner is the node's origin.
+    private static func pleats(width: Float, height: Float, folds: Int, tint: UInt) -> SCNNode {
+        let columns = folds * 12, rows = 10
+        var vertices: [V] = []; var normals: [V] = []; var indices: [Int32] = []
+        for row in 0...rows {
+            let v = Float(row) / Float(rows)
+            // The cloth spreads a little towards the hem, which also rises and dips with the folds.
+            let spread = 1 + 0.10 * v
+            for column in 0...columns {
+                let u = Float(column) / Float(columns); let phase = u * Float(folds) * .pi * 2
+                let depth: Float = 0.036 + 0.012 * v
+                let x = (u - 0.5) * width * spread + width / 2
+                let hem = v == 1 ? 0.018 * cos(phase) : 0
+                vertices.append(V(x, -v * height + hem, sin(phase) * depth))
+                let slope = cos(phase) * depth * Float(folds) * .pi * 2 / (width * spread)
+                normals.append(simd_normalize(V(-slope, 0, 1)))
+                if row < rows && column < columns {
+                    let i = Int32(row * (columns + 1) + column); let next = i + Int32(columns + 1)
+                    indices += [i, next, i + 1, i + 1, next, next + 1]
+                }
+            }
+        }
+        let result = mesh(vertices, normals: normals, indices: indices, tint: tint)
+        result.geometry?.firstMaterial?.isDoubleSided = true
+        return result
+    }
+
+    // MARK: - Chick
+
+    /// The first model. Clothes, hats and glasses were drawn on these measurements, and each
+    /// design is carried onto the current body from here instead of being drawn again.
+    private enum Old {
+        static let bodyY: Float = 0.82, bodyRX: Float = 0.68, bodyRY: Float = 0.73, bodyRZ: Float = 0.55
+        static let headY: Float = 1.66, head = V(0.76, 0.70, 0.65)
+    }
+
+    /// A pear: narrow shoulders under the head, full hips above the feet.
+    private enum Body {
+        static let y: Float = 0.72, rx: Float = 0.70, ry: Float = 0.64, rz: Float = 0.60, taper: Float = 0.18
+        /// Half-widths (x, z) of the bare body at a height from −1 (bottom) to 1 (top).
+        static func radii(_ n: Float) -> (Float, Float) {
+            let s = sqrt(max(0.02, 1 - n * n)) * (1 - taper * n)
+            return (rx * s, rz * s)
+        }
+        /// Outward direction of the surface at that height, `a` around from the front.
+        static func normal(_ n: Float, _ a: Float) -> V {
+            let t = acos(max(-1, min(1, -n)))
+            let slope = cos(t) * (1 + taper * cos(t)) - taper * sin(t) * sin(t)
+            let v = V(sin(a) * rz * ry * sin(t), -rx * rz * slope, cos(a) * rx * ry * sin(t))
+            return simd_length_squared(v) > 0.0000001 ? simd_normalize(v) : V(0, n < 0 ? -1 : 1, 0)
+        }
+    }
+
+    private enum Head {
+        static let y: Float = 1.62, r = V(0.86, 0.76, 0.72)
+        /// A point on the head from sideways and upward fractions of its half-size.
+        static func point(_ u: Float, _ v: Float, lift: Float = 0) -> V {
+            V(u * r.x, y + v * r.y, r.z * sqrt(max(0.02, 1 - u * u - v * v))) + normal(u, v) * lift
+        }
+        static func normal(_ u: Float, _ v: Float) -> V {
+            simd_normalize(V(u / r.x, v / r.y, sqrt(max(0.02, 1 - u * u - v * v)) / r.z))
+        }
+    }
+
     private static func character(equipped: [String: String]) -> SCNNode {
         let chick = SCNNode(); chick.name = "piyak"
         let body = SCNNode(); body.name = "bodyRig"
         let head = SCNNode(); head.name = "headRig"
-        add(ellipsoid(0.68, 0.73, 0.55, yellow), to: body, at: (0, 0.82, 0))
-        add(ellipsoid(0.76, 0.7, 0.65, yellow), to: head, at: (0, 1.66, 0))
+        body.addChildNode(bodyShape())
+        add(ellipsoid(Head.r.x, Head.r.y, Head.r.z, yellow), to: head, at: (0, Head.y, 0))
+        let orange: UInt = 0xF4A04C
         for side: Float in [-1, 1] {
             let wing = SCNNode(); wing.name = side < 0 ? "wing.left" : "wing.right"
-            wing.simdEulerAngles.z = side * 0.22
-            add(ellipsoid(0.18, 0.34, 0.205, yellow), to: wing, at: (0, -0.19, 0))
+            wing.simdEulerAngles.z = side * 0.28
+            add(ellipsoid(0.15, 0.32, 0.235, yellow), to: wing, at: (0, -0.19, 0))
+            let feather = ellipsoid(0.115, 0.20, 0.14, yellow); feather.simdEulerAngles.x = 0.32
+            add(feather, to: wing, at: (side * 0.012, -0.31, -0.085))
             if let id = equipped["bodyFront"], let tint = sleeveTint(id) {
-                add(ellipsoid(0.195, 0.18, 0.22, tint), to: wing, at: (0, -0.07, 0))
+                add(ellipsoid(0.168, 0.18, 0.252, tint), to: wing, at: (0, -0.075, 0))
             }
-            add(wing, to: body, at: (side * 0.64, 1.04, 0.005))
+            add(wing, to: body, at: (side * 0.59, 0.96, 0.0))
             let foot = SCNNode(); foot.name = side < 0 ? "foot.left" : "foot.right"
-            foot.addChildNode(ellipsoid(0.23, 0.095, 0.29, 0xF2A052))
-            for dx: Float in [-0.075, 0.075] {
-                let seam = tube([V(dx, 0.04, 0.17), V(dx, 0.038, 0.235)], radius: 0.008, tint: 0xDC873F)
-                foot.addChildNode(seam)
+            add(ellipsoid(0.115, 0.068, 0.13, orange), to: foot, at: (0, 0, -0.01))
+            for angle: Float in [-0.5, 0, 0.5] {
+                let toe = ellipsoid(0.06, 0.054, 0.15, orange); toe.simdEulerAngles.y = angle
+                add(toe, to: foot, at: (sin(angle) * 0.13, -0.012, 0.05 + cos(angle) * 0.13))
             }
-            add(foot, to: chick, at: (side * 0.28, 0.10, 0.18))
-            add(ellipsoid(0.14, 0.075, 0.026, 0xF3A193), to: head, at: (side * 0.46, 1.47, 0.535))
+            add(foot, to: chick, at: (side * 0.27, 0.075, 0.13))
+            // Blush lies on the cheek, turned to face out of it.
+            let blush = ellipsoid(0.125, 0.068, 0.02, 0xF5A596)
+            blush.simdOrientation = simd_quatf(from: V(0, 0, 1), to: Head.normal(side * 0.60, -0.31))
+            add(blush, to: head, at: tuple(Head.point(side * 0.60, -0.31, lift: -0.006)))
         }
+        // Eyes sit a little below the middle of the face. Their node is at eye height so a
+        // blink squashes them in place; the parts keep clear of the lens plane of any glasses.
         let eyes = SCNNode(); eyes.name = "eyes"
+        let eyeV: Float = -0.02, eyeU: Float = 0.342
         for side: Float in [-1, 1] {
-            add(ellipsoid(0.061, 0.087, 0.041, 0x35334D), to: eyes, at: (side * 0.245, 0, 0.607))
-            add(sphere(0.019, 0xFFFFFF), to: eyes, at: (side * 0.245 - 0.012, 0.029, 0.64))
+            let surface = Head.point(side * eyeU, eyeV)
+            var out = Head.normal(side * eyeU, eyeV); out.y = 0; out = simd_normalize(out)
+            let across = V(out.z, 0, -out.x)
+            let center = V(surface.x, 0, surface.z) - out * 0.014
+            let eye = ellipsoid(0.08, 0.104, 0.04, 0x35334D); eye.simdEulerAngles.y = atan2(out.x, out.z)
+            add(eye, to: eyes, at: tuple(center))
+            add(sphere(0.027, 0xFFFFFF), to: eyes, at: tuple(center + out * 0.028 - across * 0.022 + V(0, 0.038, 0)))
+            add(sphere(0.012, 0xFFFFFF), to: eyes, at: tuple(center + out * 0.034 + across * 0.026 + V(0, -0.036, 0)))
         }
-        add(eyes, to: head, at: (0, 1.74, 0))
-        add(ellipsoid(0.185, 0.085, 0.165, 0xF4A34F), to: head, at: (0, 1.515, 0.65))
-        add(tube([V(-0.10, 1.487, 0.755), V(0, 1.478, 0.805), V(0.10, 1.487, 0.755)], radius: 0.007, tint: 0xD1833E), to: head, at: (0, 0, 0))
-        // Hair is hidden under fitted hats; it must not poke through a cap or crown.
+        add(eyes, to: head, at: (0, Head.y + Head.r.y * eyeV, 0))
+        let beak = Head.point(0, -0.26)
+        add(ellipsoid(0.132, 0.066, 0.145, orange), to: head, at: (0, beak.y, beak.z + 0.006))
+        add(ellipsoid(0.094, 0.044, 0.10, 0xE48B3C), to: head, at: (0, beak.y - 0.042, beak.z - 0.004))
+        // The crest is hidden under fitted hats; it must not poke through a cap or crown.
         if equipped["headTop"] == nil || equipped["headTop"] == "headTop.flower" {
+            let top = Head.y + Head.r.y
+            let middle = ellipsoid(0.068, 0.19, 0.062, yellow); middle.simdEulerAngles.x = -0.3
+            add(middle, to: head, at: (0, top + 0.05, -0.035))
             for side: Float in [-1, 1] {
-                let tuft = ellipsoid(0.072, 0.19, 0.07, yellow); tuft.simdEulerAngles.z = side * 0.55
-                add(tuft, to: head, at: (side * 0.07, 2.33, -0.02))
+                let tuft = ellipsoid(0.058, 0.145, 0.054, yellow); tuft.simdEulerAngles = V(-0.2, 0, -side * 0.62)
+                add(tuft, to: head, at: (side * 0.095, top + 0.012, -0.03))
             }
+        }
+        // Tail feathers, fanned out of the lower back.
+        let (_, backZ) = Body.radii(-0.12)
+        for (x, lean): (Float, Float) in [(0, 0), (-0.11, 0.5), (0.11, -0.5)] {
+            let feather = ellipsoid(0.085, x == 0 ? 0.23 : 0.18, 0.07, yellow)
+            feather.simdEulerAngles = V(-0.75, 0, lean)
+            add(feather, to: body, at: (x, Body.y - 0.12 * Body.ry + (x == 0 ? 0.07 : 0.02), -backZ - (x == 0 ? 0.07 : 0.04)))
         }
         if let id = equipped["bodyFront"] { outfit(id, on: body) }
-        if let id = equipped["headTop"] { hat(id, on: head) }
-        if let id = equipped["eyes"] { glasses(id, on: head) }
+        if let id = equipped["headTop"] { let fit = headFit(); hat(id, on: fit.inner); head.addChildNode(fit.outer) }
+        if let id = equipped["eyes"] { let fit = headFit(tilt: 0.15); glasses(id, on: fit.inner); head.addChildNode(fit.outer) }
         if let id = equipped["neck"] { neckwear(id, on: body) }
-        recenter(body, pivot: V(0, 0.82, 0)); recenter(head, pivot: V(0, 1.66, 0))
+        recenter(body, pivot: V(0, Body.y, 0)); recenter(head, pivot: V(0, Head.y, 0))
         chick.addChildNode(body); chick.addChildNode(head)
         return chick
+    }
+
+    private static func bodyShape() -> SCNNode {
+        let rows = 40, columns = 64
+        var vertices: [V] = []; var normals: [V] = []; var triangles: [Int32] = []
+        for row in 0...rows {
+            let n = -cos(Float(row) / Float(rows) * .pi)
+            let s = sqrt(max(0, 1 - n * n)) * (1 - Body.taper * n)
+            for column in 0...columns {
+                let a = Float(column) / Float(columns) * .pi * 2
+                vertices.append(V(sin(a) * Body.rx * s, Body.y + Body.ry * n, cos(a) * Body.rz * s))
+                normals.append(Body.normal(n, a))
+                if row < rows && column < columns {
+                    let index = Int32(row * (columns + 1) + column); let next = index + Int32(columns + 1)
+                    triangles += [index, index + 1, next, index + 1, next + 1, next]
+                }
+            }
+        }
+        return mesh(vertices, normals: normals, indices: triangles, tint: yellow)
+    }
+
+    /// Holder for parts modelled on the first head: `inner` takes them as drawn, `outer` goes
+    /// on the head. `tilt` turns them about the ear-to-ear axis so eyewear follows the eyes.
+    private static func headFit(tilt: Float = 0) -> (outer: SCNNode, inner: SCNNode) {
+        let outer = SCNNode(), turn = SCNNode(), inner = SCNNode()
+        outer.simdPosition = V(0, Head.y, 0); outer.simdScale = Head.r
+        turn.simdEulerAngles.x = tilt
+        inner.simdScale = V(1, 1, 1) / Old.head; inner.simdPosition = V(0, -Old.headY, 0) / Old.head
+        outer.addChildNode(turn); turn.addChildNode(inner)
+        return (outer, inner)
+    }
+
+    /// Carries a point placed beside the first body to the same spot beside the current one.
+    private static func bodyPoint(_ p: V) -> V {
+        let n = (p.y - Old.bodyY) / Old.bodyRY
+        let s = sqrt(max(0.02, 1 - n * n)); let (rx, rz) = Body.radii(n)
+        return V(p.x * rx / (Old.bodyRX * s), Body.y + Body.ry * n, p.z * rz / (Old.bodyRZ * s))
     }
 
     private static func sleeveTint(_ id: String) -> UInt? {
@@ -214,8 +465,8 @@ enum PiyakScene {
         if !overall { root.addChildNode(cloth(y: 1.235...1.285, lift: 0.04, tint: darker(tint, by: 0.86))) }
         switch id {
         case "bodyFront.hoodie_mint":
-            let hood = ellipsoid(0.46, 0.31, 0.39, 0x68BDA8)
-            add(hood, to: root, at: (0, 1.20, -0.22))
+            let hood = ellipsoid(0.48, 0.31, 0.40, 0x68BDA8)
+            add(hood, to: root, at: tuple(bodyPoint(V(0, 1.20, -0.22))))
             root.addChildNode(frontPatch(roundedRect(x: -0.26, y: 0.53, width: 0.52, height: 0.22, radius: 0.08), lift: 0.052, tint: 0x69BFA9))
             root.addChildNode(frontLine([(-0.23, 0.61), (-0.13, 0.73), (0.13, 0.73), (0.23, 0.61)], lift: 0.059, radius: 0.009, tint: 0xB7E8D8))
             for x: Float in [-0.13, 0.13] {
@@ -247,7 +498,7 @@ enum PiyakScene {
                 root.addChildNode(frontLine([(x * 0.9, 0.33), (x, 0.43)], lift: 0.047, radius: 0.008, tint: 0xBE829D))
             }
         case "bodyFront.raincoat":
-            add(ellipsoid(0.47, 0.29, 0.4, 0xDBA931), to: root, at: (0, 1.21, -0.23))
+            add(ellipsoid(0.49, 0.29, 0.41, 0xDBA931), to: root, at: tuple(bodyPoint(V(0, 1.21, -0.23))))
             root.addChildNode(frontLine([(0, 0.34), (0, 1.21)], lift: 0.052, radius: 0.014, tint: 0xC18F21))
             for side: Float in [-1, 1] {
                 root.addChildNode(frontPatch([(side * 0.05, 1.24), (side * 0.34, 1.20), (side * 0.22, 1.06)], lift: 0.067, tint: 0xF6D76C))
@@ -411,10 +662,10 @@ enum PiyakScene {
             let tint: UInt = ribbon ? 0xD98CA4 : 0x71628F
             for side: Float in [-1, 1] {
                 let bow = ellipsoid(0.16, 0.105, 0.065, tint); bow.simdEulerAngles.z = side * 0.26
-                add(bow, to: root, at: (side * 0.15, 1.24, 0.545))
+                add(bow, to: root, at: tuple(bodyPoint(V(side * 0.15, 1.24, 0.545))))
                 if ribbon { root.addChildNode(frontPatch([(side * 0.04, 1.2), (side * 0.20, 1.15), (side * 0.23, 0.99), (side * 0.10, 1.02)], lift: 0.085, tint: tint)) }
             }
-            add(ellipsoid(0.07, 0.085, 0.08, darker(tint, by: 0.85)), to: root, at: (0, 1.24, 0.59))
+            add(ellipsoid(0.07, 0.085, 0.08, darker(tint, by: 0.85)), to: root, at: tuple(bodyPoint(V(0, 1.24, 0.59))))
         case "neck.bandana":
             root.addChildNode(cloth(y: 1.20...1.27, lift: 0.077, tint: 0xD17979))
             root.addChildNode(frontPatch([(-0.36, 1.23), (0.36, 1.23), (0.06, 0.91)], lift: 0.094, tint: 0xD98B85))
@@ -735,7 +986,7 @@ enum PiyakScene {
     }
 
     private static func wallDecoration(_ id: String) -> SCNNode {
-        let root = SCNNode(); root.position = SCNVector3(-1.25, 1.92, -1.76)
+        let root = SCNNode(); root.position = SCNVector3(-0.45, 1.92, -1.76)
         switch id {
         case "wallDeco.clock":
             let rim = cylinder(0.34, 0.09, 0xB49379); rim.simdEulerAngles.x = .pi / 2; root.addChildNode(rim)
@@ -804,17 +1055,17 @@ enum PiyakScene {
 
     // MARK: - Fitted surfaces and reusable model parts
 
+    /// A garment shell around the body. Heights are those of the first model (see `Old`).
     private static func cloth(y range: ClosedRange<Float>, lift: Float = 0.035, tint: UInt) -> SCNNode {
         let rows = max(3, Int((range.upperBound - range.lowerBound) * 28)); let columns = 64
         var vertices: [V] = []; var normals: [V] = []; var triangles: [Int32] = []
         for row in 0...rows {
             let y = range.lowerBound + Float(row) / Float(rows) * (range.upperBound - range.lowerBound)
-            let s = sqrt(max(0.02, 1 - pow((y - 0.82) / 0.73, 2)))
+            let n = (y - Old.bodyY) / Old.bodyRY; let (rx, rz) = Body.radii(n)
             for column in 0...columns {
                 let a = Float(column) / Float(columns) * .pi * 2
-                let point = V(sin(a) * (0.68 * s + lift), y, cos(a) * (0.55 * s + lift))
-                vertices.append(point)
-                normals.append(simd_normalize(V(point.x / (0.68 * 0.68), (y - 0.82) / (0.73 * 0.73), point.z / (0.55 * 0.55))))
+                vertices.append(V(sin(a) * (rx + lift), Body.y + Body.ry * n, cos(a) * (rz + lift)))
+                normals.append(Body.normal(n, a))
                 if row < rows && column < columns {
                     let index = Int32(row * (columns + 1) + column); let next = index + Int32(columns + 1)
                     triangles += [index, index + 1, next, index + 1, next + 1, next]
@@ -824,16 +1075,29 @@ enum PiyakScene {
         return mesh(vertices, normals: normals, indices: triangles, tint: tint)
     }
 
-    /// Front overlays use the same ellipsoid as the garment, including its shell thickness.
-    /// There are no straight floating strips at the sides of a curved belly.
+    /// Front overlays follow the garment shell, including its thickness, so there are no
+    /// straight floating strips at the sides of a curved belly. `point` is a position on the
+    /// first model; it lands the same fraction of the way across the current body.
     private static func front(_ point: V, lift: Float) -> V {
-        let s = sqrt(max(0.02, 1 - pow((point.y - 0.82) / 0.73, 2)))
-        let rx = 0.68 * s + 0.035; let rz = 0.55 * s + 0.035
-        let z = rz * sqrt(max(0.015, 1 - pow(point.x / rx, 2))) + lift - 0.035
-        return V(point.x, point.y, z)
+        let n = (point.y - Old.bodyY) / Old.bodyRY
+        let u = point.x / (Old.bodyRX * sqrt(max(0.02, 1 - n * n)) + 0.035)
+        let (rx, rz) = Body.radii(n)
+        return V(u * (rx + 0.035), Body.y + Body.ry * n, (rz + 0.035) * sqrt(max(0.015, 1 - u * u)) + lift - 0.035)
+    }
+
+    private static func frontNormal(_ p: V) -> V {
+        let n = max(-1, min(1, (p.y - Body.y) / Body.ry))
+        return Body.normal(n, atan2(p.x / Body.rx, p.z / Body.rz))
     }
 
     private static func frontPatch(_ points: [(Float, Float)], lift: Float, tint: UInt) -> SCNNode {
+        // Outlines may be drawn either way round; a clockwise one would face into the body
+        // and shade as if lit from behind, so it is turned to face out.
+        var area: Float = 0
+        for i in points.indices {
+            let a = points[i], b = points[(i + 1) % points.count]; area += a.0 * b.1 - b.0 * a.1
+        }
+        let points = area < 0 ? Array(points.reversed()) : points
         // Subdivide each edge and fill radially so broad patches also conform between corners.
         let center = points.reduce(V.zero) { $0 + V($1.0, $1.1, 0) } / Float(max(points.count, 1))
         var boundary: [V] = []
@@ -843,12 +1107,12 @@ enum PiyakScene {
             let count = max(1, Int(simd_distance(start, end) / 0.035))
             for i in 0..<count { boundary.append(start + (end - start) * Float(i) / Float(count)) }
         }
-        var vertices = [front(center, lift: lift)]; var normals = [V(0, 0, 1)]; var indices: [Int32] = []
+        var vertices = [front(center, lift: lift)]; var normals = [frontNormal(vertices[0])]; var indices: [Int32] = []
         let rings = 6
         for ring in 1...rings {
             for point in boundary {
                 let p = front(center + (point - center) * Float(ring) / Float(rings), lift: lift)
-                vertices.append(p); normals.append(simd_normalize(V(p.x / 0.49, (p.y - 0.82) / 0.57, p.z / 0.35)))
+                vertices.append(p); normals.append(frontNormal(p))
             }
         }
         for j in boundary.indices {
