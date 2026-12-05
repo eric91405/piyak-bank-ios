@@ -31,19 +31,19 @@ struct OnboardingView: View {
                         .accessibilityHidden(true)
                     VStack(spacing: 10) {
                         Text("이제, 함께 시작해요")
-                            .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                            .font(PB.F.display(34, relativeTo: .largeTitle))
                         Text("예상 수익을 계산할\n기본 시급을 알려주세요.")
                             .font(.body).foregroundStyle(PB.C.secondary)
                     }.multilineTextAlignment(.center)
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("기본 시급").font(.headline)
+                        Text("기본 시급").font(PB.F.display(19, relativeTo: .headline))
                         HStack {
                             TextField("시급", text: $wage).keyboardType(.numberPad)
                                 .focused($editingWage)
-                                .font(.system(.title2, design: .rounded, weight: .bold))
+                                .font(PB.F.display(28, relativeTo: .title2))
                                 .accessibilityLabel("기본 시급, 원")
                             Text("원 / 시간").foregroundStyle(PB.C.secondary)
-                        }.padding(16).background(PB.C.surface, in: RoundedRectangle(cornerRadius: 16))
+                        }.padding(16).sticker(PB.C.surface, radius: 18, depth: 3)
                         Text("1~1,000,000원 · 나중에 설정에서 바꿀 수 있어요.\n시급은 예상 수익에만 반영되며 꾸미기 포인트에는 영향을 주지 않아요.")
                             .font(.caption).foregroundStyle(PB.C.secondary)
                         if !valid {

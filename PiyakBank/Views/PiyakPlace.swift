@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Where the chick spends the home screen. The room keeps every decoration;
-/// outdoor places only carry what the chick wears.
+/// outdoor places carry what the chick wears and their own prop (`DecorSlot.placeProp`).
 enum PiyakPlace: String, CaseIterable, Identifiable {
     case room, street, farm, roof, camp
 

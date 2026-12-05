@@ -58,14 +58,16 @@ struct HomeView: View {
                             HStack(alignment: .top, spacing: 22) {
                                 VStack(spacing: 18) {
                                     scenePanel(height: expanded ? 600 : 420, topInset: 0)
-                                        .clipShape(RoundedRectangle(cornerRadius: 32))
+                                        .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(PB.C.line, lineWidth: 2.5))
                                     growth
                                 }.frame(maxWidth: .infinity)
                                 VStack(spacing: 18) {
-                                    TimelineView(.periodic(from: .now, by: 1)) { earnings(at: $0.date) }
-                                    payGlance
+                                    TimelineView(.periodic(from: .now, by: 1)) { workCard(at: $0.date, compact: false) }
+                                    questCards
+                                    todayPoints
                                     shopLink
-                                }.frame(maxWidth: 340)
+                                }.frame(maxWidth: 360)
                             }
                         }
                         .padding(.horizontal, 20).padding(.vertical, 16)
@@ -73,16 +75,20 @@ struct HomeView: View {
                     } else {
                         VStack(spacing: 0) {
                             scenePanel(height: panelHeight(proxy), topInset: proxy.safeAreaInsets.top)
-                                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34))
+                                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 36, bottomTrailingRadius: 36, style: .continuous))
+                                .overlay { PanelEdge(radius: 36).stroke(PB.C.line, lineWidth: 2.5) }
+                            // The work card is a sticker half on the 3D place, as in the B-3 design.
+                            TimelineView(.periodic(from: .now, by: 1)) { context in
+                                workCard(at: context.date, compact: expanded)
+                            }
+                            .padding(.horizontal, 20).padding(.top, -Self.cardOverlap(expanded))
                             VStack(spacing: 18) {
-                                TimelineView(.periodic(from: .now, by: 1)) { context in
-                                    if expanded { compactEarnings(at: context.date) } else { earnings(at: context.date) }
-                                }
-                                payGlance
+                                if expanded { glanceChips } else { questCards }
+                                todayPoints
                                 growth
                                 shopLink
                             }
-                            .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 16)
+                            .padding(.horizontal, 20).padding(.top, expanded ? 12 : 16).padding(.bottom, 16)
                         }
                         .frame(maxWidth: 640).frame(maxWidth: .infinity)
                     }
@@ -91,7 +97,6 @@ struct HomeView: View {
             }
             .background(PB.C.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) { controls }
             .sheet(isPresented: $showPlaces) {
                 PlacePickerSheet(selection: $placeRaw, unlocked: unlockedPlaces, balance: balance) { place in
                     try session.economy.unlockPlace(place.rawValue)
@@ -130,16 +135,125 @@ struct HomeView: View {
             .sensoryFeedback(.selection, trigger: interactionID)
             .sensoryFeedback(.selection, trigger: talk?.id)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { controls }
     }
 
-    private var payGlance: some View {
-        Button { router.tab = .history } label: {
-            PaySettingsReader { settings in
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    PayGlanceRow(insights: PayInsights(records: records, settings: settings, now: context.date), now: context.date)
+    /// Weekly-allowance progress and the next badge, side by side (B-3).
+    private var questCards: some View {
+        PaySettingsReader { settings in
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                let insights = PayInsights(records: records, settings: settings, now: context.date)
+                HStack(alignment: .top, spacing: 12) {
+                    Button { router.tab = .history } label: { weekQuest(insights) }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("기록 탭에서 자세히 봐요")
+                    NavigationLink { CollectionView() } label: { badgeQuest }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("도감과 배지를 열어요")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func weekQuest(_ insights: PayInsights) -> some View {
+        let week = insights.week
+        if insights.settings.allowanceEnabled {
+            let ratio = week.paidSeconds / PayEstimates.weeklyAllowanceThreshold
+            return questCard(title: "주휴 퀘스트", value: "\(Int((min(1, ratio) * 100).rounded(.down)))%", ratio: ratio,
+                             bar: PB.C.ink, fill: PB.C.lilac,
+                             detail: week.qualifies ? "예상 주휴수당 \(week.allowance.won)"
+                                                    : "15시간까지 \(PayText.hours(week.remainingToThreshold))")
+        }
+        return questCard(title: "이번 주 근무", value: PayText.hours(week.paidSeconds),
+                         ratio: week.paidSeconds / PayEstimates.fullTimeWeek, bar: PB.C.ink, fill: PB.C.lilac,
+                         detail: "주 40시간 기준")
+    }
+
+    private var badgeQuest: some View {
+        guard let next = nextMilestone else {
+            return questCard(title: "배지", value: "완료", ratio: 1, bar: PB.C.peach, fill: PB.C.surface,
+                             detail: "모든 배지를 모았어요")
+        }
+        let progress = next.milestone.progress(next.stats)
+        return questCard(title: "다음 배지", value: "\(progress.value)/\(progress.target)\(next.milestone.unit)",
+                         ratio: next.milestone.ratio(next.stats), bar: PB.C.peach, fill: PB.C.surface,
+                         detail: next.milestone.title)
+    }
+
+    private func questCard(title: String, value: String, ratio: Double, bar: Color, fill: Color, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(title).font(PB.F.display(15, relativeTo: .subheadline)).lineLimit(1)
+                Spacer(minLength: 2)
+                Text(value).font(PB.F.display(13, relativeTo: .caption)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            StickerProgress(value: ratio, fill: bar, track: fill == PB.C.surface ? PB.C.track : .white)
+            Text(detail).font(.caption2.bold()).fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(fill == PB.C.surface ? PB.C.textBrown : PB.C.ink)
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .sticker(fill, radius: 18, depth: 3)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The tall view keeps the same facts as one row of small stickers (B-3 크게 보기).
+    private var glanceChips: some View {
+        PaySettingsReader { settings in
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                let insights = PayInsights(records: records, settings: settings, now: context.date)
+                let week = insights.week
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        Button { router.tab = .history } label: {
+                            StickerChip(text: !settings.allowanceEnabled ? "이번 주 \(PayText.hours(week.paidSeconds))"
+                                        : week.qualifies ? "주휴 조건 채웠어요" : "주휴까지 \(PayText.hours(week.remainingToThreshold))",
+                                        color: PB.C.lilac)
+                        }.buttonStyle(.plain)
+                        NavigationLink { CollectionView() } label: {
+                            if let next = nextMilestone {
+                                let progress = next.milestone.progress(next.stats)
+                                StickerChip(text: "배지 \(progress.value)/\(progress.target)\(next.milestone.unit)")
+                            } else {
+                                StickerChip(text: "배지 모두 모음")
+                            }
+                        }.buttonStyle(.plain)
+                        if let days = insights.daysUntilPayday(from: context.date) {
+                            Button { router.tab = .history } label: {
+                                StickerChip(text: "월급날 \(PayText.dDay(days))", color: PB.C.peach)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4).padding(.trailing, 4)
+                }
+                .scrollClipDisabled()
+            }
+        }
+    }
+
+    /// The payday as a tilted peach sticker on the 3D place (B-3), when a payday is set.
+    private var paydaySticker: some View {
+        PaySettingsReader { settings in
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                if let days = PayInsights(records: records, settings: settings, now: context.date).daysUntilPayday(from: context.date) {
+                    Button { router.tab = .history } label: {
+                        VStack(spacing: 0) {
+                            Text("월급날").font(PB.F.display(11, relativeTo: .caption2))
+                            Text(days == 0 ? "오늘" : "D-\(days)").font(PB.F.display(20, relativeTo: .headline))
+                        }
+                        .foregroundStyle(PB.C.ink)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .sticker(PB.C.peach, radius: 14)
+                        .rotationEffect(.degrees(-4))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("월급날 \(PayText.dDay(days))")
                 }
             }
-        }.buttonStyle(.plain)
+        }
     }
 
     private var nextMilestone: (milestone: Milestone, stats: WorkStats)? {
@@ -155,9 +269,9 @@ struct HomeView: View {
 Button { router.tab = .decorate } label: {
                         HStack(spacing: 14) {
                             Image(systemName: "gift.fill").font(.title2).foregroundStyle(PB.C.ink)
-                                .frame(width: 48, height: 48).background(.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
+                                .frame(width: 48, height: 48).sticker(.white, radius: 16, depth: 0, line: 2)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("작은 방, 커다란 취향").font(.headline)
+                                Text("작은 방, 커다란 취향").font(PB.F.display(17, relativeTo: .headline))
                                 Text("모은 포인트로 삐약이의 방을 꾸며요").font(.caption)
                             }
                             Spacer(minLength: 0)
@@ -171,7 +285,7 @@ Button { router.tab = .decorate } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(Date(), format: .dateTime.month().day().weekday().locale(Locale(identifier: "ko_KR")))
                     .font(.caption.weight(.medium)).foregroundStyle(PB.C.secondary)
-                Text("삐약이의 하루").font(.system(.title2, design: .rounded, weight: .heavy))
+                Text("삐약이의 하루").font(PB.F.display(26, relativeTo: .title2))
                     .foregroundStyle(PB.C.textBrown)
             }
             Spacer(minLength: 8)
@@ -185,9 +299,16 @@ Button { router.tab = .decorate } label: {
         let full = proxy.size.height + top
         // The side buttons start under the HUD row; all of them must fit above the rounded bottom.
         let buttons: CGFloat = canTalk ? 5 : 4
-        let controls = top + 70 + buttons * 44 + (buttons - 1) * 10 + 16
+        // ...and above the work card, which covers the bottom of the panel.
+        let controls = top + 70 + buttons * 44 + (buttons - 1) * 10 + 16 + Self.cardOverlap(expanded)
         if verticalSizeClass == .compact { return expanded ? max(controls, full * 0.92) : max(controls, full * 0.7) }
-        return expanded ? max(460, controls, full * 0.68) : max(controls, full * 0.44)
+        return expanded ? max(500, controls, full * 0.7) : max(controls, full * 0.56)
+    }
+
+    private static func cardOverlap(_ expanded: Bool) -> CGFloat { expanded ? 44 : 50 }
+
+    private var pointsToNextLevel: Int {
+        RewardPolicy.pointsPerLevel - max(0, earnedPoints % RewardPolicy.pointsPerLevel)
     }
 
     private var level: Int { max(1, earnedPoints / RewardPolicy.pointsPerLevel + 1) }
@@ -199,7 +320,7 @@ Button { router.tab = .decorate } label: {
         ZStack(alignment: .top) {
             Group {
                 if place == .room {
-                    LinearGradient(colors: [Color(hex: 0xE5DCF5), Color(hex: 0xF7E7CB)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    DotPaper()
                 } else {
                     place.backdrop
                 }
@@ -212,18 +333,25 @@ Button { router.tab = .decorate } label: {
                 // instead of floating in the middle with empty floor space underneath.
                 .padding(.top, place == .room && expanded ? topInset + 56 : 0)
             VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .center, spacing: 10) {
-                    levelBadge
-                    Spacer(minLength: 8)
-                    PointBadge(amount: balance)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 10) {
+                        levelBadge
+                        Spacer(minLength: 6)
+                        if !expanded { paydaySticker }
+                        PointBadge(amount: balance)
+                    }
+                    HStack(alignment: .center, spacing: 10) {
+                        levelBadge
+                        Spacer(minLength: 6)
+                        PointBadge(amount: balance)
+                    }
                 }
                 Label(activity, systemImage: paused ? "moon.zzz.fill" : "sparkles")
-                    .font(.system(.footnote, design: .rounded, weight: .semibold))
+                    .font(PB.F.display(15, relativeTo: .subheadline))
                     .foregroundStyle(PB.C.ink)
                     .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(.white.opacity(0.92), in: UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: 4,
-                                                                                  bottomTrailingRadius: 14, topTrailingRadius: 14))
-                    .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+                    .background(Self.bubble.fill(.white))
+                    .overlay(Self.bubble.strokeBorder(PB.C.line, lineWidth: 2))
                     .padding(.trailing, 70)
                     .accessibilityLabel("삐약이 지금: \(activity)")
             }
@@ -237,16 +365,28 @@ Button { router.tab = .decorate } label: {
         .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86), value: expanded)
     }
 
+    private static let bubble = UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: 4,
+                                                       bottomTrailingRadius: 14, topTrailingRadius: 14)
+
     private var levelBadge: some View {
         HStack(spacing: 8) {
-            Text("Lv. \(level)").font(.system(.caption, design: .rounded, weight: .heavy))
-            ProgressView(value: levelProgress).tint(PB.C.accent).frame(width: 64)
+            VStack(spacing: -1) {
+                Text("Lv.").font(PB.F.display(9, relativeTo: .caption2))
+                Text("\(level)").font(PB.F.display(15, relativeTo: .caption)).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .frame(width: 34, height: 34)
+            .background(Circle().fill(PB.C.brandYellow))
+            .overlay(Circle().strokeBorder(PB.C.line, lineWidth: 2))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("다음 레벨까지 \(pointsToNextLevel.grouped)P").font(.caption2.bold()).lineLimit(1)
+                StickerProgress(value: levelProgress, height: 9, track: .white).frame(width: 116)
+            }
         }
         .foregroundStyle(PB.C.ink)
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(.white.opacity(0.92), in: Capsule())
+        .padding(.leading, 4).padding(.trailing, 12).frame(minHeight: 44)
+        .sticker(.white, radius: 999)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("레벨 \(level), 다음 레벨까지 \(Int(((1 - levelProgress) * 100).rounded()))퍼센트")
+        .accessibilityLabel("레벨 \(level), 다음 레벨까지 \(pointsToNextLevel.points)")
     }
 
     private var sideButtons: some View {
@@ -273,41 +413,52 @@ Button { router.tab = .decorate } label: {
             Image(systemName: symbol)
                 .font(.subheadline.bold()).foregroundStyle(PB.C.ink)
                 .frame(width: 44, height: 44)
-                .background(tint.opacity(tint == .white ? 0.92 : 1), in: Circle())
-                .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
+                .sticker(tint, radius: 22, depth: 2)
         }
         .accessibilityLabel(label)
     }
 
-    /// The expanded panel leaves room for a short card; the full one stays in the small view.
-    private func compactEarnings(at date: Date) -> some View {
+    /// The yellow work card (B-3): the running clock, or today's estimate before work.
+    private func workCard(at date: Date, compact: Bool) -> some View {
         let seconds = EarningsCalculator.workingSeconds(session.snapshot.segments ?? [], until: date)
         let today = session.snapshot.today(at: date).won
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(running ? (paused ? "쉬는 중 · 휴식 제외" : "근무 중 · 휴식 제외") : "오늘의 예상 수익")
-                        .font(.caption.bold()).foregroundStyle(running ? PB.C.accent : PB.C.secondary)
-                    Text(running ? Self.clock(seconds) : today)
-                        .font(.system(size: 34, weight: .heavy, design: .rounded))
-                        .monospacedDigit().foregroundStyle(PB.C.textBrown)
-                        .minimumScaleFactor(0.6).lineLimit(1)
-                }
-                Spacer(minLength: 8)
+        let tag = running ? (paused ? "쉬는 중 · 휴식 제외" : "근무 중 · 휴식 제외") : "오늘의 예상 수익"
+        return HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(tag).font(PB.F.display(13, relativeTo: .caption)).foregroundStyle(PB.C.brandYellow)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(PB.C.ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                Text(running ? Self.clock(seconds) : today)
+                    .font(PB.F.display(compact ? 40 : 50, relativeTo: .largeTitle)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.5)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 2) {
                 if running {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("오늘 예상").font(.caption.bold()).foregroundStyle(PB.C.secondary)
-                        Text(today).font(.system(.title3, design: .rounded, weight: .heavy)).monospacedDigit()
-                            .foregroundStyle(PB.C.textBrown).minimumScaleFactor(0.6).lineLimit(1)
-                        Text("이번 근무 \(session.snapshot.amount(at: date).won)").font(.caption2).foregroundStyle(PB.C.secondary)
-                    }
+                    Text("오늘 예상").font(.caption.bold())
+                    Text(today).font(PB.F.display(compact ? 22 : 24, relativeTo: .title3)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Text("시급 \(session.snapshot.wage.won) · 세전").font(.caption)
+                } else {
+                    Text("오늘 적립").font(.caption.bold())
+                    Text(todayPoints(at: date).points).font(PB.F.display(compact ? 22 : 24, relativeTo: .title3))
+                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                    Text("하루 최대 \(RewardPolicy.pointsPerDay.points)").font(.caption)
                 }
             }
-            Text("세전 단순 추정치 · 실제 급여와 다를 수 있어요")
-                .font(.caption2).foregroundStyle(PB.C.secondary)
+            .lineLimit(1).minimumScaleFactor(0.8)
         }
-        .gameCard()
+        .foregroundStyle(PB.C.ink)
+        .padding(.horizontal, compact ? 16 : 18).padding(.vertical, compact ? 12 : 14)
+        .sticker(PB.C.brandYellow, radius: compact ? 22 : 24, depth: 5)
         .accessibilityElement(children: .combine)
+    }
+
+    private func todayPoints(at date: Date) -> Int {
+        transactions.filter {
+            $0.kind == .accrual && RewardPolicy.calendar.isDate($0.date, inSameDayAs: date)
+        }.reduce(0) { $0 + $1.amount }
     }
 
     private static func clock(_ seconds: TimeInterval) -> String {
@@ -346,62 +497,43 @@ Button { router.tab = .decorate } label: {
         interactionID &+= 1
     }
 
-    private func earnings(at date: Date) -> some View {
-        let seconds = EarningsCalculator.workingSeconds(session.snapshot.segments ?? [], until: date)
-        let todayPoints = transactions.filter {
-            $0.kind == .accrual && RewardPolicy.calendar.isDate($0.date, inSameDayAs: date)
-        }.reduce(0) { $0 + $1.amount }
-        return VStack(alignment: .leading, spacing: 13) {
-            HStack {
-                Label("오늘의 예상 수익", systemImage: "sun.max.fill").font(.subheadline.weight(.semibold))
-                    .foregroundStyle(PB.C.secondary)
-                Spacer()
-                if running {
-                    Label(paused ? "쉬는 중" : "근무 중", systemImage: paused ? "pause.circle.fill" : "record.circle")
-                        .font(.caption.bold()).foregroundStyle(PB.C.accent)
-                }
-            }
-            Text(session.snapshot.today(at: date).won)
-                .font(.system(.largeTitle, design: .rounded, weight: .heavy))
-                .monospacedDigit().foregroundStyle(PB.C.textBrown)
-                .minimumScaleFactor(0.6).lineLimit(1)
-                .accessibilityLabel("오늘의 예상 수익 \(session.snapshot.today(at: date).won)")
-            if running {
+    /// How points and the estimate work, below the first screen.
+    private var todayPoints: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let date = context.date
+            VStack(alignment: .leading, spacing: 10) {
                 ViewThatFits(in: .horizontal) {
-                    HStack { details(seconds: seconds); Spacer(); Text("이번 근무 \(session.snapshot.amount(at: date).won)") }
-                    VStack(alignment: .leading, spacing: 5) { details(seconds: seconds); Text("이번 근무 \(session.snapshot.amount(at: date).won)") }
-                }.font(.caption).foregroundStyle(PB.C.secondary)
-                if let start = session.snapshot.startedAt, date.timeIntervalSince(start) > 12 * 3600 {
+                    HStack {
+                        Text("오늘 근무로 적립된 포인트").font(PB.F.display(16, relativeTo: .subheadline))
+                        Spacer()
+                        Text("\(todayPoints(at: date).points) / \(RewardPolicy.pointsPerDay.points)").bold().monospacedDigit()
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("오늘 근무로 적립된 포인트").font(PB.F.display(16, relativeTo: .subheadline))
+                        Text("\(todayPoints(at: date).points) / \(RewardPolicy.pointsPerDay.points)").bold().monospacedDigit()
+                    }
+                }.font(.subheadline).foregroundStyle(PB.C.textBrown)
+                if running, let start = session.snapshot.startedAt, date.timeIntervalSince(start) > 12 * 3600 {
                     Label("근무를 마쳤나요? 한 타이머의 보상은 누적 유급 24시간까지만 계산돼요. 그 뒤에는 근무를 마치고 새로 시작해 주세요. 예상 수익은 계속 기록돼요.", systemImage: "clock.badge.exclamationmark")
-                        .font(.caption).foregroundStyle(PB.C.accent)
+                        .font(.caption.bold()).foregroundStyle(PB.C.ink)
+                        .padding(10).sticker(PB.C.peach, radius: 14, depth: 0, line: 2)
                 }
+                if running {
+                    Text("이번 근무 \(session.snapshot.amount(at: date).won) · 세전 단순 추정치")
+                        .font(.caption).foregroundStyle(PB.C.secondary)
+                }
+                Text("시급과 무관하게 타이머 10분에 100P · 근무를 마치면 적립돼요")
+                Text("한국 시간 기준 · 자정을 넘긴 근무는 날짜별로 나눠 적립해요")
+                if let notice = Self.rewardDayNotice(at: date) {
+                    Label(notice, systemImage: "globe.asia.australia").foregroundStyle(PB.C.accent)
+                } else {
+                    Text("하루 한도는 한국 시간 00시에 새로 시작해요")
+                }
+                Text("예상 수익은 세전 단순 추정치라 실제 급여와 다를 수 있어요")
             }
-            Text("세전 단순 추정치 · 실제 급여와 다를 수 있어요")
-                .font(.caption2).foregroundStyle(PB.C.secondary)
-            Divider()
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    Text("오늘 근무로 적립된 포인트")
-                    Spacer()
-                    Text("\(todayPoints.points) / \(RewardPolicy.pointsPerDay.points)").bold().monospacedDigit()
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("오늘 근무로 적립된 포인트")
-                    Text("\(todayPoints.points) / \(RewardPolicy.pointsPerDay.points)").bold().monospacedDigit()
-                }
-            }.font(.caption).foregroundStyle(PB.C.textBrown)
-            Text("시급과 무관하게 타이머 10분에 100P · 근무를 마치면 적립돼요")
-                .font(.caption2).foregroundStyle(PB.C.secondary)
-            Text("한국 시간 기준 · 자정을 넘긴 근무는 날짜별로 나눠 적립해요")
-                .font(.caption2).foregroundStyle(PB.C.secondary)
-            if let notice = Self.rewardDayNotice(at: date) {
-                Label(notice, systemImage: "globe.asia.australia")
-                    .font(.caption2).foregroundStyle(PB.C.accent)
-            } else {
-                Text("하루 한도는 한국 시간 00시에 새로 시작해요")
-                    .font(.caption2).foregroundStyle(PB.C.secondary)
-            }
-        }.gameCard()
+            .font(.caption).foregroundStyle(PB.C.secondary)
+            .gameCard()
+        }
     }
     /// Earnings and the calendar follow the device's day; the point cap follows a
     /// fixed KST day. Outside KST those are different "todays", so say when the cap
@@ -415,19 +547,16 @@ Button { router.tab = .decorate } label: {
         return "포인트 하루 한도는 한국 시간 00시, 내 기기 시각으로 \(clock)에 새로 시작해요. 예상 수익과 달력은 기기 시간대를 따라요."
     }
 
-    private func details(seconds: TimeInterval) -> some View {
-        Label("\(Int(seconds) / 3600)시간 \(Int(seconds) % 3600 / 60)분 · 휴식 제외", systemImage: "clock")
-    }
     private var growth: some View {
         let next = nextMilestone
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("삐약이의 성장 노트", systemImage: "leaf.fill").font(.subheadline.bold())
+                Label("삐약이의 성장 노트", systemImage: "leaf.fill").font(PB.F.display(16, relativeTo: .subheadline))
                 Spacer()
                 Text("\(max(0, earnedPoints % RewardPolicy.pointsPerLevel).points) / \(RewardPolicy.pointsPerLevel.points)")
                     .font(.caption).foregroundStyle(PB.C.secondary)
             }
-            ProgressView(value: Double(max(0, earnedPoints % RewardPolicy.pointsPerLevel)), total: Double(RewardPolicy.pointsPerLevel)).tint(PB.C.accent)
+            StickerProgress(value: levelProgress)
             Text("타이머 보상 4,800P를 모을 때마다 한 레벨씩 자라요. 하루 한도 안에서 인정된 근무 8시간에 해당해요. 포인트를 써도 레벨은 유지돼요.")
                 .font(.caption).foregroundStyle(PB.C.secondary)
             Divider()
@@ -456,16 +585,16 @@ Button { router.tab = .decorate } label: {
             if running {
                 Button { session.perform { if paused { try session.resume() } else { try session.pause() } } } label: {
                     Label(paused ? "계속 일하기" : "잠깐 쉬기", systemImage: paused ? "play.fill" : "pause.fill")
-                }.buttonStyle(GameButtonStyle(color: PB.C.lilac))
+                }.buttonStyle(paused ? GameButtonStyle() : GameButtonStyle.white)
                 Button { stopSessionID = session.snapshot.sessionId; confirmStop = true } label: { Label("근무 마치기", systemImage: "checkmark") }
-                    .buttonStyle(GameButtonStyle())
+                    .buttonStyle(GameButtonStyle.dark)
             } else {
                 Button { showWage = true } label: { Label("삐약이와 근무 시작", systemImage: "play.fill") }
                     .buttonStyle(GameButtonStyle())
             }
         }
-        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 14)
-        .frame(maxWidth: 640).frame(maxWidth: .infinity).background(PB.C.bg.opacity(0.96))
+        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 8)
+        .frame(maxWidth: 640).frame(maxWidth: .infinity).background(PB.C.bg)
     }
 }
 
@@ -491,11 +620,13 @@ struct PlacePickerSheet: View {
                             .accessibilityHint(open ? "" : "\((place.price ?? 0).points)로 열 수 있어요")
                     }
                 } header: {
-                    Text("보유 포인트 \(balance.points)")
+                    StickerHeader("보유 포인트 \(balance.points)")
                 } footer: {
-                    Text("한 번 연 곳은 계속 갈 수 있어요. 바깥에는 삐약이가 입은 옷·모자·안경·목 장식이 함께 나가요. 방 가구와 소품은 우리 방에서 보여요.")
+                    Text("한 번 연 곳은 계속 갈 수 있어요. 바깥에는 삐약이가 입은 옷·모자·안경·목 장식이 함께 나가요. 방 가구와 소품은 우리 방에서 보이고, 장소마다 꾸미기 상점의 ‘바깥 장소’에서 전용 소품을 하나씩 놓을 수 있어요.")
                 }
+                .stickerRows()
             }
+            .stickerFormBackground()
             .navigationTitle("삐약이가 지낼 곳").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("닫기") { dismiss() } } }
             .confirmationDialog(asking.map { "\($0.title) 열기" } ?? "",
@@ -516,19 +647,26 @@ struct PlacePickerSheet: View {
     private func row(_ place: PiyakPlace, open: Bool, selected: Bool) -> some View {
         HStack(spacing: 14) {
             Image(systemName: place.symbol).font(.title3).foregroundStyle(PB.C.ink)
-                .frame(width: 46, height: 46).background(place.backdrop, in: RoundedRectangle(cornerRadius: 14))
+                .frame(width: 46, height: 46).sticker(place.backdrop, radius: 14, depth: 0, line: 2)
             VStack(alignment: .leading, spacing: 3) {
-                Text(place.title).font(.headline).foregroundStyle(PB.C.textBrown)
+                Text(place.title).font(PB.F.display(18, relativeTo: .headline)).foregroundStyle(PB.C.textBrown)
                 Text(place.summary).font(.caption).foregroundStyle(PB.C.secondary)
             }
             Spacer(minLength: 8)
             if selected {
-                Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(PB.C.accent)
+                // The current place: a round yellow sticker with a check.
+                Image(systemName: "checkmark").font(.subheadline.weight(.black)).foregroundStyle(PB.C.ink)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(PB.C.brandYellow))
+                    .overlay(Circle().strokeBorder(PB.C.line, lineWidth: 2))
             } else if !open, let price = place.price {
+                // Yellow when affordable, an outlined plain tag when not.
                 Label(price.points, systemImage: "lock.fill")
-                    .font(.system(.caption, design: .rounded, weight: .bold)).monospacedDigit()
-                    .foregroundStyle(PB.C.ink).padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(PB.C.brandYellow.opacity(balance >= price ? 1 : 0.45), in: Capsule())
+                    .font(PB.F.display(14, relativeTo: .caption)).monospacedDigit()
+                    .foregroundStyle(balance >= price ? PB.C.ink : PB.C.textBrown)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .sticker(balance >= price ? PB.C.brandYellow : PB.C.surface, radius: 999,
+                             depth: balance >= price ? 2 : 0, line: 2)
             }
         }.contentShape(Rectangle())
     }
@@ -566,11 +704,12 @@ struct WageEntrySheet: View {
                 Section {
                     HStack {
                         TextField("시급", text: $text).keyboardType(.numberPad)
-                            .font(.system(.title2, design: .rounded, weight: .bold))
+                            .font(PB.F.display(28, relativeTo: .title2))
                             .accessibilityLabel("시급, 원")
                         Text("원 / 시간").foregroundStyle(.secondary)
                     }
-                } header: { Text("오늘의 시급") } footer: { Text("1~1,000,000원. 입력한 시급은 다음 근무에도 기억해요. 휴식은 무급으로 계산해요.") }
+                } header: { StickerHeader("오늘의 시급") } footer: { Text("1~1,000,000원. 입력한 시급은 다음 근무에도 기억해요. 휴식은 무급으로 계산해요.") }
+                .stickerRows()
                 Section {
                     Text("시급은 예상 수익에만 반영돼요. 꾸미기 포인트는 휴식을 뺀 타이머 10분에 100P, 하루 최대 4,800P예요. 현금으로 바꿀 수 없어요.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -579,7 +718,9 @@ struct WageEntrySheet: View {
                     Button("근무 시작") { if let wage = Int(text), valid { onConfirm(wage) } }
                         .buttonStyle(GameButtonStyle()).disabled(!valid)
                 }
+                .stickerRows()
             }
+            .stickerFormBackground()
             .navigationTitle("출근 준비").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } } }
         }.presentationDetents([.medium, .large])

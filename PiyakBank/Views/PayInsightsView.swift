@@ -52,8 +52,6 @@ struct PayInsightCards: View {
     let insights: PayInsights
     let now: Date
     @State private var showSettings = false
-    /// 글씨(ink)가 늘 어두워서 다크 모드에서도 밝은 바탕을 쓴다. 홈의 민트 카드와 같은 방식.
-    private static let promptYellow = Color(hex: 0xFFE6A1)
 
     var body: some View {
         VStack(spacing: 16) {
@@ -68,80 +66,87 @@ struct PayInsightCards: View {
         }
     }
 
+    /// Lilac, like the weekly quest on the home screen. Text on the bright fill is always ink.
     private var weekCard: some View {
         let week = insights.week
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("이번 주", systemImage: "calendar.badge.clock").font(.subheadline.bold())
+                Label("이번 주", systemImage: "calendar.badge.clock").font(PB.F.display(17, relativeTo: .subheadline))
                 Spacer()
-                Text(PayText.range(week.interval)).font(.caption).foregroundStyle(PB.C.secondary)
+                Text(PayText.range(week.interval)).font(.caption.weight(.medium))
             }
             Text("근무 \(PayText.hours(week.paidSeconds)) · 예상 \(week.earnings.won)")
-                .font(.headline).monospacedDigit()
+                .font(PB.F.display(19, relativeTo: .headline)).monospacedDigit()
             if insights.settings.allowanceEnabled {
                 if week.qualifies {
                     HStack(alignment: .firstTextBaseline) {
-                        Text("예상 주휴수당").font(.subheadline)
+                        Text("예상 주휴수당").font(.subheadline.weight(.medium))
                         Spacer()
-                        Text(week.allowance.won).font(.system(.title2, design: .rounded, weight: .heavy)).monospacedDigit()
+                        Text(week.allowance.won).font(PB.F.display(28, relativeTo: .title2)).monospacedDigit()
                     }
                 } else {
-                    ProgressView(value: min(week.paidSeconds, PayEstimates.weeklyAllowanceThreshold),
-                                 total: PayEstimates.weeklyAllowanceThreshold).tint(PB.C.accent)
+                    StickerProgress(value: min(week.paidSeconds, PayEstimates.weeklyAllowanceThreshold)
+                                    / PayEstimates.weeklyAllowanceThreshold, fill: PB.C.ink, track: .white)
                     Text("주휴수당 조건(주 15시간)까지 \(PayText.hours(week.remainingToThreshold)) 남았어요")
-                        .font(.caption).foregroundStyle(PB.C.secondary)
+                        .font(.caption.weight(.medium))
                 }
-                Text(PayText.allowanceNote).font(.caption2).foregroundStyle(PB.C.secondary)
+                Text(PayText.allowanceNote).font(.caption2)
             }
         }
-        .foregroundStyle(PB.C.textBrown)
+        .foregroundStyle(PB.C.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .gameCard()
+        .gameCard(PB.C.lilac)
         .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var paydayCard: some View {
         if let payday = insights.payday, let days = insights.daysUntilPayday(from: now) {
+            // Peach, like the payday sticker on the home screen.
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Label("월급날", systemImage: "wonsign.circle.fill").font(.subheadline.bold())
+                    Label("월급날", systemImage: "wonsign.circle.fill").font(PB.F.display(17, relativeTo: .subheadline))
                     Spacer()
-                    Button("설정") { showSettings = true }.font(.caption.bold())
+                    Button { showSettings = true } label: {
+                        Text("설정").font(PB.F.display(14, relativeTo: .caption)).foregroundStyle(PB.C.ink)
+                            .padding(.horizontal, 12).frame(minHeight: 32)
+                            .sticker(.white, radius: 999, depth: 2, line: 2)
+                    }.buttonStyle(.plain)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(PayText.dDay(days)).font(.system(.title, design: .rounded, weight: .heavy))
+                    Text(PayText.dDay(days)).font(PB.F.display(32, relativeTo: .title))
                     Text(payday, format: .dateTime.month().day().weekday().locale(Locale(identifier: "ko_KR")))
-                        .font(.subheadline).foregroundStyle(PB.C.secondary)
+                        .font(.subheadline.weight(.medium))
                 }
                 periodRow("지난 정산 기간", insights.previous, note: nil)
                 periodRow("이번 정산 기간", insights.current, note: "쌓이는 중")
                 if insights.settings.goal > 0 {
                     let goal = insights.settings.goal
-                    ProgressView(value: Double(min(insights.current.earnings, goal)), total: Double(goal)).tint(PB.C.accent)
+                    StickerProgress(value: Double(min(insights.current.earnings, goal)) / Double(goal),
+                                    fill: PB.C.ink, track: .white)
                     let percent = min(999, insights.current.earnings * 100 / goal)
                     Text(insights.current.earnings >= goal
                          ? "이번 기간 목표 \(goal.won) 달성 · \(percent)%"
                          : "이번 기간 목표 \(goal.won) · \(percent)%")
-                        .font(.caption).foregroundStyle(PB.C.secondary)
+                        .font(.caption.weight(.medium))
                 }
                 Text("세전 예상 수익이에요. 어느 기간이 이번 월급에 들어가는지는 근로계약을 확인해 주세요.")
-                    .font(.caption2).foregroundStyle(PB.C.secondary)
+                    .font(.caption2)
             }
-            .foregroundStyle(PB.C.textBrown)
+            .foregroundStyle(PB.C.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .gameCard()
+            .gameCard(PB.C.peach)
         } else {
             Button { showSettings = true } label: {
                 HStack(spacing: 14) {
                     Image(systemName: "wonsign.circle.fill").font(.title2).foregroundStyle(PB.C.ink)
-                        .frame(width: 48, height: 48).background(.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
+                        .frame(width: 48, height: 48).sticker(.white, radius: 16, depth: 0, line: 2)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("월급날을 정해 보세요").font(.headline)
+                        Text("월급날을 정해 보세요").font(PB.F.display(18, relativeTo: .headline))
                         Text("D-day와 정산 기간별 예상 수익을 보여 드려요").font(.caption)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.subheadline.bold())
-                }.foregroundStyle(PB.C.ink).gameCard(Self.promptYellow)
+                }.foregroundStyle(PB.C.ink).gameCard(PB.C.peach)
             }.buttonStyle(.plain)
         }
     }
@@ -151,7 +156,7 @@ struct PayInsightCards: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.caption.bold())
-                    Text(PayText.range(period.interval)).font(.caption2).foregroundStyle(PB.C.secondary)
+                    Text(PayText.range(period.interval)).font(.caption2.weight(.medium))
                 }
                 Spacer()
                 Text(period.earnings.won + (note.map { " · \($0)" } ?? "")).font(.subheadline.bold()).monospacedDigit()
@@ -161,41 +166,6 @@ struct PayInsightCards: View {
                 Text(period.earnings.won + (note.map { " · \($0)" } ?? "")).font(.subheadline.bold()).monospacedDigit()
             }
         }
-    }
-}
-
-/// 홈의 작은 요약. 누르면 기록 탭으로 간다.
-struct PayGlanceRow: View {
-    let insights: PayInsights
-    let now: Date
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "calendar.badge.clock").foregroundStyle(PB.C.accent)
-                Text("이번 주 \(PayText.hours(insights.week.paidSeconds))").bold()
-                Spacer(minLength: 4)
-                if let days = insights.daysUntilPayday(from: now) {
-                    Text("월급날 \(PayText.dDay(days))").font(.caption.bold())
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(PB.C.brandYellow, in: Capsule()).foregroundStyle(PB.C.ink)
-                }
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(PB.C.secondary)
-            }
-            if insights.settings.allowanceEnabled {
-                Text(insights.week.qualifies
-                     ? "예상 주휴수당 \(insights.week.allowance.won) · 세전 참고치"
-                     : "주휴수당 조건까지 \(PayText.hours(insights.week.remainingToThreshold))")
-                    .font(.caption).foregroundStyle(PB.C.secondary)
-            }
-        }
-        .font(.subheadline)
-        .foregroundStyle(PB.C.textBrown)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .gameCard()
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("기록 탭에서 자세히 봐요")
     }
 }
 
@@ -216,9 +186,9 @@ struct PaySettingsView: View {
                 Picker("한 주의 시작", selection: $firstWeekday) {
                     ForEach(1...7, id: \.self) { Text(weekdays[$0 - 1]).tag($0) }
                 }
-            } header: { Text("주휴수당") } footer: {
+            } header: { StickerHeader("주휴수당") } footer: {
                 Text("한 주 근무가 15시간 이상이면 (주 근무시간 ÷ 40, 최대 1) × 8시간 × 그 주 평균 시급으로 계산해요. 휴식은 빼요. \(PayText.allowanceNote)")
-            }
+            }.stickerRows()
             Section {
                 Picker("월급날", selection: $payday) {
                     Text("정하지 않음").tag(0)
@@ -228,9 +198,9 @@ struct PaySettingsView: View {
                 Picker("정산 시작일", selection: $periodStart) {
                     ForEach(1...28, id: \.self) { Text("매달 \($0)일").tag($0) }
                 }
-            } header: { Text("월급날") } footer: {
+            } header: { StickerHeader("월급날") } footer: {
                 Text("예: 1일부터 말일까지 일한 돈을 다음 달 10일에 받으면 정산 시작일은 1일, 월급날은 10일이에요. 없는 날짜는 그달 말일로 계산해요.")
-            }
+            }.stickerRows()
             Section {
                 HStack {
                     TextField("목표 없음", text: $goalText).keyboardType(.numberPad)
@@ -242,12 +212,12 @@ struct PaySettingsView: View {
                         }
                     Text("원").foregroundStyle(.secondary)
                 }
-            } header: { Text("목표 수익") } footer: {
+            } header: { StickerHeader("목표 수익") } footer: {
                 Text("정산 기간마다 모으고 싶은 금액이에요. 기록 탭에서 진행률을 보여 드려요. 비우면 목표를 꺼요.")
-            }
+            }.stickerRows()
         }
         .navigationTitle("급여 계산").navigationBarTitleDisplayMode(.inline)
-        .scrollContentBackground(.hidden).background(PB.C.bg)
+        .stickerFormBackground()
         .onAppear { goalText = goal > 0 ? String(goal) : "" }
     }
 }

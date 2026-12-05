@@ -27,6 +27,10 @@
     "bodyFront.stripe_tee",
     "bodyFront.suit_vest",
     "bodyFront.sweater",
+    "campProp.camper",
+    "campProp.canoe",
+    "campProp.firefly_jar",
+    "campProp.guitar_chair",
     "eyes.eyepatch",
     "eyes.glasses_blue",
     "eyes.glasses_red",
@@ -36,6 +40,10 @@
     "eyes.round_glasses",
     "eyes.star_glasses",
     "eyes.sunglasses",
+    "farmProp.beehive",
+    "farmProp.pavilion",
+    "farmProp.pumpkin_cart",
+    "farmProp.water_pump",
     "floorProp.balloons",
     "floorProp.books",
     "floorProp.cactus",
@@ -63,6 +71,10 @@
     "neck.scarf_coral",
     "neck.scarf_mint",
     "neck.tie",
+    "roofProp.grill",
+    "roofProp.pool",
+    "roofProp.swing",
+    "roofProp.telescope",
     "rug.checker",
     "rug.cloud",
     "rug.donut",
@@ -72,6 +84,10 @@
     "rug.rainbow",
     "rug.round_stripe",
     "rug.star",
+    "streetProp.bicycle",
+    "streetProp.bungeoppang_stall",
+    "streetProp.flower_cart",
+    "streetProp.mailbox",
     "wallDeco.clock",
     "wallDeco.frame",
     "wallDeco.garland",
@@ -83,7 +99,10 @@
     "wallDeco.window"
   ],
   "sources" : {
+    "PiyakBank\/Views\/PiyakOutdoorDecor.swift" : "080a4470dace5e69d286c65d1626f78a7c7faa5cd3110d1a9dc6d605013d33cb",
+    "PiyakBank\/Views\/PiyakOutdoorPaint.swift" : "bd6c562a7da5205e21ba902b6c8b0cb50e376c29a163bf43cadc955c06e597ff",
+    "PiyakBank\/Views\/PiyakOutdoorScene.swift" : "95fd10f4f1aecf43a3b7615df0e000df4ab42d50d4e1da6e1e9beffb983748fc",
     "PiyakBank\/Views\/PiyakScene.swift" : "9fd7ca08db7cbb36b6f44f398ef6519a804cede76f619b55ee716d48944c124a",
-    "scripts\/GenerateAssets.swift" : "46bfb1e335e440c5868cab44fcc2e9e4166024ce4410f9d81d0bb68c1e0abd5a"
+    "scripts\/GenerateAssets.swift" : "d42043fc7dc8f9592b384ffbf102b3884fdf12f0e6ae50752b6568a08232e33c"
   }
 }

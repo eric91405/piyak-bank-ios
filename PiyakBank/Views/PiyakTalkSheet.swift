@@ -22,28 +22,37 @@ struct PiyakTalkSheet: View {
                         .submitLabel(.send)
                         .onSubmit { if !words.isEmpty { onSend(words) } }
                         .padding(.horizontal, 14).padding(.vertical, 12)
-                        .background(PB.C.surface, in: RoundedRectangle(cornerRadius: 14))
+                        .sticker(PB.C.surface, radius: 14, depth: 0, line: 2)
                         .onChange(of: text) { _, value in
                             if value.count > PiyakTalk.maxLength { text = String(value.prefix(PiyakTalk.maxLength)) }
                         }
+                    // A round yellow sticker, faded until there is something to send.
                     Button { onSend(words) } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 34)).foregroundStyle(words.isEmpty ? PB.C.secondary : PB.C.accent)
+                        Image(systemName: "arrow.up").font(.body.weight(.heavy)).foregroundStyle(PB.C.ink)
+                            .frame(width: 44, height: 44)
+                            .sticker(PB.C.brandYellow, radius: 22, depth: 2)
+                            .opacity(words.isEmpty ? 0.45 : 1)
                     }
+                    .buttonStyle(.plain)
                     .disabled(words.isEmpty)
                     .accessibilityLabel("보내기")
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(PiyakTalk.suggestions, id: \.self) { suggestion in
-                            Button(suggestion) { onSend(suggestion) }
-                                .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                                .foregroundStyle(PB.C.ink)
-                                .padding(.horizontal, 14).padding(.vertical, 9)
-                                .background(PB.C.brandYellow.opacity(0.55), in: Capsule())
+                            Button { onSend(suggestion) } label: {
+                                Text(suggestion)
+                                    .font(PB.F.display(15, relativeTo: .subheadline))
+                                    .foregroundStyle(PB.C.ink)
+                                    .padding(.horizontal, 14).padding(.vertical, 8)
+                                    .sticker(PB.C.brandYellow, radius: 999, depth: 2, line: 2)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
+                    .padding(.vertical, 3).padding(.horizontal, 1).padding(.trailing, 2)
                 }
+                .scrollClipDisabled()
                 Text("말은 이 기기 안의 Apple Intelligence로만 이해하고 저장하지 않아요.")
                     .font(.caption).foregroundStyle(PB.C.secondary)
                     .fixedSize(horizontal: false, vertical: true)

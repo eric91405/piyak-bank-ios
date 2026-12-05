@@ -115,13 +115,23 @@ final class PiyakOutdoorCamera {
 enum PiyakOutdoorScene {
     static func make(place: PiyakPlace, equipped: [String: String]) -> PiyakOutdoorStage? {
         let builder = OutdoorBuilder()
-        let layout: OutdoorBuilder.Layout
+        var layout: OutdoorBuilder.Layout
         switch place {
         case .street: layout = builder.street()
         case .farm: layout = builder.farm()
         case .roof: layout = builder.roof()
         case .camp: layout = builder.camp()
         case .room: return nil
+        }
+        // The place's own prop (decor slot "<place>Prop"), baked in with the place,
+        // and a stop by it on the walk so the camera brings it into view.
+        if let id = equipped[place.rawValue + "Prop"], let spot = OutdoorBuilder.propSpot(place.rawValue),
+           let prop = builder.placeProp(id) {
+            builder.place(prop.node, layout.world, SIMD3(spot.x, layout.ground(spot.x, spot.z), spot.z), yaw: spot.yaw)
+            let visit = PiyakOutdoorSpot(label: prop.label, x: spot.visit.x, z: spot.visit.z, facing: spot.visit.facing,
+                                         pose: prop.pose, duration: 6)
+            let back = spot.detour.map { PiyakOutdoorSpot(label: "", x: $0.x, z: $0.z, facing: 0, pose: .pass, duration: 0) }
+            layout.spots.insert(contentsOf: [visit] + back, at: min(spot.after + 1, layout.spots.count))
         }
         let scene = SCNScene()
         let root = scene.rootNode

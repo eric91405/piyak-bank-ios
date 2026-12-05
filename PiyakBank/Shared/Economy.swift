@@ -16,8 +16,12 @@ enum DecorSlot: String, Codable, CaseIterable {
     case headband      // ③ 머리 둘레
     case neck          // ④ 목
     case bodyFront     // ⑤ 몸 앞 (통합 실루엣 Method B)
-    
-    
+    // 바깥 장소마다 하나씩 놓는 전용 소품 (그 장소에서만 보인다)
+    case streetProp    // 상점가 골목
+    case farmProp      // 텃밭 농장
+    case roofProp      // 옥상 정원
+    case campProp      // 숲속 캠핑장
+
     var isRoom: Bool {
         switch self {
         case .bg, .wallDeco, .bigFurniture, .floorProp, .rug: return true
@@ -36,6 +40,20 @@ enum DecorSlot: String, Codable, CaseIterable {
         default: return 99
         }
     }
+
+    /// The outdoor place (`PiyakPlace` raw value) that shows this slot's prop; nil for the room and outfits.
+    var outdoorPlace: String? {
+        switch self {
+        case .streetProp: return "street"
+        case .farmProp: return "farm"
+        case .roofProp: return "roof"
+        case .campProp: return "camp"
+        default: return nil
+        }
+    }
+
+    /// The prop slot of an outdoor place, by its raw value.
+    static func placeProp(_ place: String) -> DecorSlot? { allCases.first { $0.outdoorPlace == place } }
 }
 
 // MARK: - 카탈로그 아이템 (상점 진열 단위)
@@ -228,7 +246,7 @@ final class EconomyStore {
     }
 
     enum StoreError: LocalizedError {
-        case alreadyOwned, insufficient, notFound, invalidRecord, corruptRecord, activeRecord, recordChanged
+        case alreadyOwned, insufficient, notFound, invalidRecord, corruptRecord, activeRecord, recordChanged, placeLocked
         var errorDescription: String? {
             switch self {
             case .alreadyOwned: "이미 보유한 아이템이에요."
@@ -238,6 +256,7 @@ final class EconomyStore {
             case .corruptRecord: "근무 기록을 읽지 못했어요. 원본을 보존했으니 지원팀에 문의해 주세요."
             case .activeRecord: "진행 중인 근무를 먼저 마쳐 주세요."
             case .recordChanged: "다른 창에서 이 근무 기록이 변경됐어요. 닫은 뒤 다시 열어 최신 기록을 확인해 주세요."
+            case .placeLocked: "이 장소를 먼저 열어야 살 수 있어요. 홈에서 장소를 고르는 곳에서 열 수 있어요."
             }
         }
     }
@@ -245,6 +264,9 @@ final class EconomyStore {
     func purchase(_ id: String, equip: Bool = false) throws {
         guard let item = try catalog(id) else { throw StoreError.notFound }
         guard try owned(id) == nil else { throw StoreError.alreadyOwned }
+        // A place's own prop is only shown there, so it is sold once the place is open.
+        if let place = item.slot.outdoorPlace, PlaceUnlock.prices[place] != nil,
+           try !unlockedPlaces().contains(place) { throw StoreError.placeLocked }
         guard try balance() >= item.price else { throw StoreError.insufficient }
         let restore = try equipmentRestorePoint()
         try transaction(restoring: restore) {
@@ -609,6 +631,24 @@ struct CatalogSeed {
         .init(id: "neck.bandana", slot: .neck, name: "반다나", price: 500, isIAP: false, defaultOwned: false),
         .init(id: "neck.bell", slot: .neck, name: "방울", price: 450, isIAP: false, defaultOwned: false),
         .init(id: "neck.tie", slot: .neck, name: "넥타이", price: 650, isIAP: false, defaultOwned: false),
+
+        // 바깥 장소 전용 소품 (장소를 연 뒤 구매, 그 장소에서만 보임)
+        .init(id: "streetProp.mailbox", slot: .streetProp, name: "우체통", price: 600, isIAP: false, defaultOwned: false),
+        .init(id: "streetProp.flower_cart", slot: .streetProp, name: "꽃 수레", price: 900, isIAP: false, defaultOwned: false),
+        .init(id: "streetProp.bicycle", slot: .streetProp, name: "자전거", price: 1200, isIAP: false, defaultOwned: false),
+        .init(id: "streetProp.bungeoppang_stall", slot: .streetProp, name: "붕어빵 포장마차", price: 2400, isIAP: false, defaultOwned: false),
+        .init(id: "farmProp.beehive", slot: .farmProp, name: "꿀벌 통", price: 700, isIAP: false, defaultOwned: false),
+        .init(id: "farmProp.pumpkin_cart", slot: .farmProp, name: "호박 수레", price: 900, isIAP: false, defaultOwned: false),
+        .init(id: "farmProp.water_pump", slot: .farmProp, name: "펌프 우물", price: 1200, isIAP: false, defaultOwned: false),
+        .init(id: "farmProp.pavilion", slot: .farmProp, name: "원두막", price: 2800, isIAP: false, defaultOwned: false),
+        .init(id: "roofProp.telescope", slot: .roofProp, name: "망원경", price: 900, isIAP: false, defaultOwned: false),
+        .init(id: "roofProp.grill", slot: .roofProp, name: "바비큐 그릴", price: 1400, isIAP: false, defaultOwned: false),
+        .init(id: "roofProp.pool", slot: .roofProp, name: "튜브 풀장", price: 2000, isIAP: false, defaultOwned: false),
+        .init(id: "roofProp.swing", slot: .roofProp, name: "흔들 그네", price: 2600, isIAP: false, defaultOwned: false),
+        .init(id: "campProp.firefly_jar", slot: .campProp, name: "반딧불이 병", price: 600, isIAP: false, defaultOwned: false),
+        .init(id: "campProp.guitar_chair", slot: .campProp, name: "캠핑 의자와 기타", price: 1100, isIAP: false, defaultOwned: false),
+        .init(id: "campProp.canoe", slot: .campProp, name: "카누", price: 1800, isIAP: false, defaultOwned: false),
+        .init(id: "campProp.camper", slot: .campProp, name: "캠핑카", price: 3500, isIAP: false, defaultOwned: false),
     ]
 }
 

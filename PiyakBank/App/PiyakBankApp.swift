@@ -10,11 +10,21 @@ struct PiyakBankApp: App {
     @StateObject private var router = AppRouter()
     @StateObject private var services = ServiceHolder.shared
     init() {
+        Self.applyStickerTitles()
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
         WorkIntentRunner.handler = { action, expected in
             try await ServiceHolder.shared.perform(action, expectedSessionID: expected)
         }
     }
+    /// Navigation titles use Jua, like the headings of the B-3 design.
+    private static func applyStickerTitles() {
+        guard let title = UIFont(name: "Jua-Regular", size: 18), let large = UIFont(name: "Jua-Regular", size: 32) else { return }
+        let ink = UIColor(PB.C.textBrown)
+        let bar = UINavigationBar.appearance()
+        bar.titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: title), .foregroundColor: ink]
+        bar.largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: large), .foregroundColor: ink]
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {
@@ -91,16 +101,30 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
     @AppStorage("did_onboard") private var didOnboard = false
     @EnvironmentObject private var services: ServiceHolder
+    @State private var tabBarHeight: CGFloat = 76
     var body: some View {
         Group {
             if let session = services.session {
                 Group {
                     if didOnboard {
+                        // The system bar is hidden in favour of the sticker tab bar of the B-3 design.
+                        // Each tab keeps room for it, so their own bottom bars sit above it.
                         TabView(selection: $router.tab) {
                             HomeView().tabItem { Label("삐약이", systemImage: "house.fill") }.tag(AppRouter.Tab.home)
+                                .modifier(StickerTabSpace(height: tabBarHeight))
                             DecorateView().tabItem { Label("꾸미기", systemImage: "sparkles") }.tag(AppRouter.Tab.decorate)
+                                .modifier(StickerTabSpace(height: tabBarHeight))
                             HistoryView().tabItem { Label("기록", systemImage: "calendar") }.tag(AppRouter.Tab.history)
+                                .modifier(StickerTabSpace(height: tabBarHeight))
                             SettingsView().tabItem { Label("설정", systemImage: "gearshape.fill") }.tag(AppRouter.Tab.settings)
+                                .modifier(StickerTabSpace(height: tabBarHeight))
+                        }
+                        .overlay(alignment: .bottom) {
+                            StickerTabBar(selection: $router.tab)
+                                .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 8)
+                                .frame(maxWidth: 640).frame(maxWidth: .infinity)
+                                .background(PB.C.bg.ignoresSafeArea(edges: .bottom))
+                                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { tabBarHeight = $0 }
                         }
                     } else {
                         OnboardingView { didOnboard = true }
@@ -302,5 +326,15 @@ private struct DevelopmentDisplayOptions: ViewModifier {
         #else
         content
         #endif
+    }
+}
+
+/// Hides the system tab bar and keeps the sticker tab bar's height free at the bottom.
+private struct StickerTabSpace: ViewModifier {
+    let height: CGFloat
+    func body(content: Content) -> some View {
+        content
+            .toolbar(.hidden, for: .tabBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: height).allowsHitTesting(false) }
     }
 }

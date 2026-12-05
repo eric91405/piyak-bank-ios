@@ -56,3 +56,30 @@ import Testing
     try store.resetAll()
     #expect(try store.unlockedPlaces().isEmpty)
 }
+
+@Test @MainActor func placePropIsSoldOnlyOnceItsPlaceIsOpen() throws {
+    let (container, store) = try makeStore(points: 5_000)
+    defer { withExtendedLifetime(container) {} }
+    #expect(throws: EconomyStore.StoreError.placeLocked) { try store.purchase("farmProp.beehive", equip: true) }
+    #expect(try store.balance() == 5_000)
+    #expect(try store.owned("farmProp.beehive") == nil)
+
+    try store.unlockPlace("farm")
+    try store.purchase("farmProp.beehive", equip: true)
+    #expect(try store.balance() == 5_000 - 3_000 - 700)
+    #expect(try store.equippedMap()["farmProp"] == "farmProp.beehive")
+    // The free street needs no unlock, and each place keeps its own prop.
+    try store.purchase("streetProp.mailbox", equip: true)
+    #expect(try store.equippedMap()["farmProp"] == "farmProp.beehive")
+    #expect(try store.equippedMap()["streetProp"] == "streetProp.mailbox")
+}
+
+@Test func everyOutdoorPlaceHasItsOwnProps() {
+    for place in ["street", "farm", "roof", "camp"] {
+        let slot = DecorSlot.placeProp(place)
+        #expect(slot?.isRoom == false)
+        #expect(CatalogSeed.items.filter { $0.slot == slot }.count == 4)
+    }
+    #expect(DecorSlot.placeProp("room") == nil)
+    #expect(CatalogSeed.items.allSatisfy { $0.price > 0 || $0.slot.outdoorPlace == nil })
+}

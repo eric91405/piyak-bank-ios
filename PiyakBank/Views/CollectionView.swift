@@ -12,7 +12,8 @@ struct CollectionView: View {
 
     enum Tab: Hashable { case badges, items }
 
-    static let slotOrder: [DecorSlot] = [.bodyFront, .headTop, .eyes, .neck, .bg, .wallDeco, .bigFurniture, .floorProp, .rug]
+    static let slotOrder: [DecorSlot] = [.bodyFront, .headTop, .eyes, .neck, .bg, .wallDeco, .bigFurniture, .floorProp, .rug,
+                                         .streetProp, .farmProp, .roofProp, .campProp]
 
     private var ownedIDs: Set<String> { Set(owned.map(\.catalogId)) }
 
@@ -30,8 +31,9 @@ struct CollectionView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 12) {
-                    summary("배지", value: badges, total: Milestone.allCases.count, symbol: "rosette")
-                    summary("도감", value: stats.ownedItems, total: max(1, stats.catalogItems), symbol: "books.vertical.fill")
+                    summary("배지", value: badges, total: Milestone.allCases.count, symbol: "rosette", color: PB.C.lilac)
+                    summary("도감", value: stats.ownedItems, total: max(1, stats.catalogItems), symbol: "books.vertical.fill",
+                            color: PB.C.mint)
                 }
                 Picker("보기", selection: $tab) {
                     Text("근무 배지").tag(Tab.badges)
@@ -47,14 +49,16 @@ struct CollectionView: View {
         .navigationTitle("도감과 배지").navigationBarTitleDisplayMode(.inline)
     }
 
-    private func summary(_ title: String, value: Int, total: Int, symbol: String) -> some View {
+    /// A bright quest-style sticker, like the home screen's weekly card.
+    private func summary(_ title: String, value: Int, total: Int, symbol: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: symbol).font(.subheadline.bold()).foregroundStyle(PB.C.accent)
-            Text("\(value) / \(total)").font(.system(.title2, design: .rounded, weight: .heavy)).monospacedDigit()
-            ProgressView(value: Double(value), total: Double(total)).tint(PB.C.accent)
+            Label(title, systemImage: symbol).font(PB.F.display(16, relativeTo: .subheadline))
+            Text("\(value) / \(total)").font(PB.F.display(28, relativeTo: .title2)).monospacedDigit()
+            StickerProgress(value: Double(value) / Double(total), fill: PB.C.ink, track: .white)
         }
+        .foregroundStyle(PB.C.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .gameCard()
+        .gameCard(color)
         .accessibilityElement(children: .combine)
     }
 
@@ -67,18 +71,19 @@ struct CollectionView: View {
                     Image(systemName: milestone.symbol).font(.title3)
                         .foregroundStyle(done ? PB.C.ink : PB.C.secondary)
                         .frame(width: 48, height: 48)
-                        .background(done ? PB.C.brandYellow : PB.C.bg, in: Circle())
+                        .background(Circle().fill(done ? PB.C.brandYellow : PB.C.bg))
+                        .overlay(Circle().strokeBorder(PB.C.line.opacity(done ? 1 : 0.35), lineWidth: 2))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(milestone.title).font(.subheadline.bold())
+                            Text(milestone.title).font(PB.F.display(16, relativeTo: .subheadline))
                             if done {
                                 Image(systemName: "checkmark.seal.fill").foregroundStyle(PB.C.accent).font(.caption)
                             }
                         }
                         Text(milestone.detail).font(.caption).foregroundStyle(PB.C.secondary)
                         if !done {
-                            ProgressView(value: milestone.ratio(stats)).tint(PB.C.accent)
+                            StickerProgress(value: milestone.ratio(stats), fill: PB.C.peach, height: 9)
                             Text(progressText(milestone, progress)).font(.caption2).foregroundStyle(PB.C.secondary).monospacedDigit()
                         }
                     }
@@ -107,9 +112,9 @@ struct CollectionView: View {
                     let count = items.filter { ownedIDs.contains($0.id) }.count
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Label(slot.title, systemImage: slot.symbol).font(.headline)
+                            Label(slot.title, systemImage: slot.symbol).font(PB.F.display(18, relativeTo: .headline))
                             Spacer()
-                            Text("\(count) / \(items.count)").font(.subheadline.bold()).monospacedDigit()
+                            Text("\(count) / \(items.count)").font(PB.F.display(16, relativeTo: .subheadline)).monospacedDigit()
                                 .foregroundStyle(count == items.count ? PB.C.accent : PB.C.secondary)
                         }
                         LazyVGrid(columns: [.init(.adaptive(minimum: 76), spacing: 10)], spacing: 10) {
@@ -127,7 +132,15 @@ struct CollectionView: View {
                                         .foregroundStyle(has ? PB.C.textBrown : PB.C.secondary)
                                 }
                                 .padding(8).frame(maxWidth: .infinity)
-                                .background(PB.C.bg.opacity(0.65), in: RoundedRectangle(cornerRadius: 14))
+                                // Collected items get the sticker outline; missing ones stay faint.
+                                .background {
+                                    let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    if has {
+                                        shape.fill(PB.C.bg).overlay(shape.strokeBorder(PB.C.line, lineWidth: 2))
+                                    } else {
+                                        shape.fill(PB.C.bg.opacity(0.65))
+                                    }
+                                }
                                 .accessibilityElement(children: .ignore)
                                 .accessibilityLabel(has ? "\(item.displayName), 모음" : "아직 모으지 않은 아이템, \(item.price.points)")
                             }

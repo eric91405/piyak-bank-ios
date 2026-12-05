@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / 'PiyakBank/Shared/Economy.swift').read_text()
 ids = re.findall(r'\.init\(id: "([A-Za-z]+\.[a-z_]+)"', source)
-assert len(ids) == len(set(ids)) == 81, 'Catalog IDs changed; review migration and screenshots.'
+assert len(ids) == len(set(ids)) == 97, 'Catalog IDs changed; review migration and screenshots.'
 generated = json.loads((ROOT / 'scripts/generated_assets.json').read_text())
 assert generated['catalogIds'] == sorted(ids), 'Regenerate previews after changing the catalog.'
 for path, digest in generated['sources'].items():
@@ -48,4 +48,4 @@ for target in ('PiyakBank', 'PiyakWatch Watch App', 'PiyakWidget'):
 info = plistlib.loads((ROOT / 'PiyakBank/Info.plist').read_bytes())
 assert 'piyakbank' in info['CFBundleURLTypes'][0]['CFBundleURLSchemes']
 assert not (ROOT / 'PiyakBank/Services/Products.storekit').exists()
-print('81 item previews, four opaque icon variants, three privacy manifests and URL scheme: OK')
+print('97 item previews, four opaque icon variants, three privacy manifests and URL scheme: OK')

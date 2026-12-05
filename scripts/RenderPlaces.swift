@@ -9,7 +9,8 @@ import simd
 ///
 /// xcrun swiftc PiyakBank/Views/PiyakScene.swift PiyakBank/Views/PiyakOutdoorPaint.swift \
 ///   PiyakBank/Views/PiyakOutdoorMeshes.swift PiyakBank/Views/PiyakOutdoorScene.swift \
-///   PiyakBank/Views/PiyakOutdoorPlaces.swift scripts/RenderPlaces.swift -o /tmp/piyak-places
+///   PiyakBank/Views/PiyakOutdoorPlaces.swift PiyakBank/Views/PiyakOutdoorDecor.swift \
+///   scripts/RenderPlaces.swift -o /tmp/piyak-places
 /// /tmp/piyak-places <output directory> [street|farm|roof|camp ...]
 ///
 /// The panel sizes match the home screen's short and tall 3D panels. A Mac renders

@@ -4,8 +4,15 @@ import SceneKit
 import CryptoKit
 
 /// Regenerate original artwork from the same geometry used by the app.
-/// xcrun swiftc PiyakBank/Views/PiyakScene.swift scripts/GenerateAssets.swift -o /tmp/piyak-assets
+/// xcrun swiftc PiyakBank/Views/PiyakScene.swift PiyakBank/Views/PiyakOutdoorPaint.swift \
+///   PiyakBank/Views/PiyakOutdoorMeshes.swift PiyakBank/Views/PiyakOutdoorScene.swift \
+///   PiyakBank/Views/PiyakOutdoorPlaces.swift PiyakBank/Views/PiyakOutdoorDecor.swift \
+///   scripts/GenerateAssets.swift -o /tmp/piyak-assets
 /// /tmp/piyak-assets <repository path>
+
+/// Stand-in for the app's `PiyakPlace` (that file needs SwiftUI and the design tokens).
+enum PiyakPlace: String { case room, street, farm, roof, camp }
+
 @main
 struct GenerateAssets {
     static func main() throws {
@@ -39,12 +46,16 @@ struct GenerateAssets {
         for id in ids {
             try autoreleasepool {
                 let slot = String(id.split(separator: ".")[0])
-                let scene = PiyakScene.itemScene(id: id, slot: slot)
+                // Outdoor places' own props come from the places' clay parts ("floorProp" is a room slot).
+                let placeProp = ["streetProp", "farmProp", "roofProp", "campProp"].contains(slot)
+                let scene = placeProp ? try propScene(id) : PiyakScene.itemScene(id: id, slot: slot)
                 try imageSet("thumb_" + id.replacingOccurrences(of: ".", with: "_"), data: render(scene, size: 320), assets: mainAssets)
             }
         }
         var sourceHashes: [String: String] = [:]
-        for path in ["PiyakBank/Views/PiyakScene.swift", "scripts/GenerateAssets.swift"] {
+        for path in ["PiyakBank/Views/PiyakScene.swift", "PiyakBank/Views/PiyakOutdoorScene.swift",
+                     "PiyakBank/Views/PiyakOutdoorPaint.swift", "PiyakBank/Views/PiyakOutdoorDecor.swift",
+                     "scripts/GenerateAssets.swift"] {
             let bytes = try Data(contentsOf: root.appendingPathComponent(path))
             sourceHashes[path] = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         }
@@ -52,5 +63,12 @@ struct GenerateAssets {
         try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
             .write(to: root.appendingPathComponent("scripts/generated_assets.json"))
         print("Generated mascots and \(ids.count) item previews; source fingerprint saved.")
+    }
+
+    struct MissingProp: Error { let id: String }
+
+    static func propScene(_ id: String) throws -> SCNScene {
+        guard let scene = PiyakScene.propScene(id) else { throw MissingProp(id: id) }
+        return scene
     }
 }

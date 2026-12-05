@@ -38,7 +38,9 @@ struct CharacterComposite: View {
         return result
     }
     private var accessibilityDescription: String {
-        let names = DecorSlot.allCases.compactMap { slot in
+        // A place's own prop is only there; other places' props are not in this scene.
+        let shown = DecorSlot.allCases.filter { $0.outdoorPlace == nil || (showRoom && $0.outdoorPlace == place?.rawValue) }
+        let names = shown.compactMap { slot in
             equipped[slot.rawValue].flatMap { id in catalog.first { $0.id == id }?.displayName }
         }
         let wearing = names.isEmpty ? "기본 차림이에요" : "\(names.joined(separator: ", "))을 착용했어요"
