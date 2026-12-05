@@ -36,8 +36,20 @@ struct GenerateAssets {
         let mascot = render(PiyakScene.make(animated: false, icon: true), size: 512)
         try imageSet("AppMascot", data: mascot, assets: mainAssets)
         try imageSet("WatchMascot", data: mascot, assets: watchAssets)
+        // Launch screen artwork (Info.plist UILaunchScreen > UIImageName): the same mascot at a
+        // fixed 200 pt, one file per screen scale, because the system shows it at its own size.
+        let launch = mainAssets.appendingPathComponent("splash_logo.imageset")
+        try FileManager.default.createDirectory(at: launch, withIntermediateDirectories: true)
+        var launchImages: [[String: Any]] = []
+        for scale in 1...3 {
+            let file = "image@\(scale)x.png"
+            try render(PiyakScene.make(animated: false, icon: true), size: 200 * scale).write(to: launch.appendingPathComponent(file))
+            launchImages.append(["filename": file, "idiom": "universal", "scale": "\(scale)x"])
+        }
+        try JSONSerialization.data(withJSONObject: ["images": launchImages, "info": ["author": "xcode", "version": 1]],
+                                   options: [.prettyPrinted, .sortedKeys]).write(to: launch.appendingPathComponent("Contents.json"))
         // App icons (iOS default/dark/tinted and watchOS) are rendered from the same model by
-        // scripts/app_icon (Blender Cycles) and are intentionally not overwritten here.
+        // scripts/app_icon (SceneKit master, composited in Python) and are not overwritten here.
         let source = try String(contentsOf: root.appendingPathComponent("PiyakBank/Shared/Economy.swift"), encoding: .utf8)
         let regex = try NSRegularExpression(pattern: #"\.init\(id: "([A-Za-z]+\.[a-z_]+)""#)
         let ids = regex.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap {
