@@ -117,17 +117,24 @@ enum PiyakSnackModel {
         add(pick, root, 0.05, 0.1, 0.02)
     }
 
-    // MARK: - Pictures for the stall's menu
+    // MARK: - Pictures for menus and books
 
-    @MainActor private static var thumbnails: [String: UIImage] = [:]
+    @MainActor private static var pictures: [String: UIImage] = [:]
 
     /// The snack drawn once, off screen, on a clear background. Cached for the session.
     @MainActor static func thumbnail(_ id: String, points: CGFloat = 120) -> UIImage? {
-        if let cached = thumbnails[id] { return cached }
+        picture(key: "snack." + id, points: points) { make(id) }
+    }
+
+    /// Draws a small model (about a third of a unit, centred) on a clear background,
+    /// once per key for the session. Crops use it too.
+    @MainActor static func picture(key: String, points: CGFloat = 120, build: () -> SCNNode) -> UIImage? {
+        let cacheKey = key + "@\(Int(points))"
+        if let cached = pictures[cacheKey] { return cached }
         let scene = SCNScene()
         scene.background.contents = UIColor.clear
-        let model = make(id)
-        model.simdEulerAngles.y = -0.32
+        let model = build()
+        model.simdEulerAngles.y += -0.32
         scene.rootNode.addChildNode(model)
         let camera = SCNNode(); camera.camera = SCNCamera()
         camera.camera?.usesOrthographicProjection = true
@@ -138,9 +145,9 @@ enum PiyakSnackModel {
         let ambient = SCNNode(); ambient.light = SCNLight(); ambient.light?.type = .ambient
         ambient.light?.intensity = 420; ambient.light?.color = UIColor(red: 1, green: 0.96, blue: 0.88, alpha: 1)
         scene.rootNode.addChildNode(ambient)
-        let key = SCNNode(); key.light = SCNLight(); key.light?.type = .directional; key.light?.intensity = 800
-        key.simdPosition = SIMD3(1.5, 2.5, 2); key.look(at: SCNVector3(0, 0, 0))
-        scene.rootNode.addChildNode(key)
+        let sun = SCNNode(); sun.light = SCNLight(); sun.light?.type = .directional; sun.light?.intensity = 800
+        sun.simdPosition = SIMD3(1.5, 2.5, 2); sun.look(at: SCNVector3(0, 0, 0))
+        scene.rootNode.addChildNode(sun)
         let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
         renderer.scene = scene
         renderer.pointOfView = camera
@@ -148,23 +155,23 @@ enum PiyakSnackModel {
         let image = renderer.snapshot(atTime: 0, with: CGSize(width: points * scale, height: points * scale),
                                       antialiasingMode: .multisampling4X)
         let picture = image.cgImage.map { UIImage(cgImage: $0, scale: scale, orientation: .up) } ?? image
-        thumbnails[id] = picture
+        pictures[cacheKey] = picture
         return picture
     }
 
     // MARK: - Parts
 
-    private static func add(_ child: SCNNode, _ parent: SCNNode, _ x: Float, _ y: Float, _ z: Float) {
+    static func add(_ child: SCNNode, _ parent: SCNNode, _ x: Float, _ y: Float, _ z: Float) {
         child.simdPosition = SIMD3(x, y, z); parent.addChildNode(child)
     }
-    private static func ellipsoid(_ x: Float, _ y: Float, _ z: Float, _ tint: UInt) -> SCNNode {
+    static func ellipsoid(_ x: Float, _ y: Float, _ z: Float, _ tint: UInt) -> SCNNode {
         let shape = SCNSphere(radius: 1); shape.segmentCount = 24
         let n = node(shape, tint); n.simdScale = SIMD3(x, y, z); return n
     }
-    private static func sphere(_ radius: CGFloat, _ tint: UInt) -> SCNNode {
+    static func sphere(_ radius: CGFloat, _ tint: UInt) -> SCNNode {
         let shape = SCNSphere(radius: radius); shape.segmentCount = 16; return node(shape, tint)
     }
-    private static func cylinder(_ radius: CGFloat, _ height: CGFloat, _ tint: UInt) -> SCNNode {
+    static func cylinder(_ radius: CGFloat, _ height: CGFloat, _ tint: UInt) -> SCNNode {
         node(SCNCylinder(radius: radius, height: height), tint)
     }
     static func node(_ geometry: SCNGeometry, _ tint: UInt) -> SCNNode {

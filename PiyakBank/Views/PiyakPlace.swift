@@ -25,9 +25,9 @@ enum PiyakPlace: String, CaseIterable, Identifiable {
         switch self {
         case .room: "꾸민 가구와 소품이 모두 보여요"
         case .street: "카페와 빵집 앞을 걷고, 노점 간식을 먹어요"
-        case .farm: "채소에 물을 주고 토마토를 살펴요"
-        case .roof: "노을 지는 옥상에서 바람을 쐬어요"
-        case .camp: "모닥불 옆에서 쉬고 텐트를 들여다봐요"
+        case .farm: "씨앗을 심고, 일한 만큼 키워서 수확해요"
+        case .roof: "노을 지는 옥상에서 삐약이 사진을 찍어요"
+        case .camp: "쉬는 시간엔 모닥불에 마시멜로를 구워요"
         }
     }
 

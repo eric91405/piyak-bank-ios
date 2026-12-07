@@ -24,7 +24,13 @@ struct HomeView: View {
     @State private var showPlaces = false
     @State private var showTalk = false
     @State private var showStall = false
-    @State private var snack: SnackServing?
+    @State private var showGarden = false
+    @State private var placeAction: PlaceActionRequest?
+    /// The roof's photo spot: a new id asks the scene for a picture.
+    @State private var photoID = 0
+    @State private var takingPhoto = false
+    @State private var photo: PiyakPhoto?
+    @State private var flash = 0.0
     #if DEBUG && targetEnvironment(simulator)
     @State private var screenshotCollection = ScreenshotDemo.opensCollection
     #endif
@@ -124,8 +130,18 @@ struct HomeView: View {
                 SnackStallSheet { choice in
                     let bought = try session.economy.buySnack(choice.id)
                     // The sheet closes next, and the chick eats as the place comes back into view.
-                    snack = SnackServing(id: (snack?.id ?? 0) &+ 1, snack: bought)
+                    act(.eat(bought))
                 }
+            }
+            .sheet(isPresented: $showGarden) {
+                GardenSheet(plant: { crop in
+                    act(.plant(try session.economy.plant(crop.id)))
+                }, harvest: {
+                    act(.harvest(try session.economy.harvest()))
+                })
+            }
+            .sheet(item: $photo, onDismiss: { takingPhoto = false }) { photo in
+                PiyakPhotoSheet(photo: photo)
             }
             // Apple Intelligence or its Korean support can be turned on while the app is open.
             .task { canTalk = PiyakTalkModel.isAvailable }
@@ -158,7 +174,8 @@ struct HomeView: View {
             .onChange(of: reward?.sessionID) { _, id in celebrations.hold("reward", id != nil) }
             .sensoryFeedback(.selection, trigger: interactionID)
             .sensoryFeedback(.selection, trigger: talk?.id)
-            .sensoryFeedback(.success, trigger: snack?.id)
+            .sensoryFeedback(.success, trigger: placeAction?.id)
+            .sensoryFeedback(.impact(weight: .light), trigger: photoID)
         }
     }
 
@@ -322,7 +339,7 @@ Button { router.tab = .decorate } label: {
         let top = proxy.safeAreaInsets.top
         let full = proxy.size.height + top
         // The side buttons start under the HUD row; all of them must fit above the rounded bottom.
-        let buttons: CGFloat = 2 + (canTalk ? 1 : 0) + (place == .street ? 1 : 0)
+        let buttons: CGFloat = 2 + (canTalk ? 1 : 0) + (place.isOutdoor ? 1 : 0)
         // ...and above the work card, which covers the bottom of the panel.
         let controls = top + 70 + buttons * 44 + (buttons - 1) * 10 + 16 + Self.cardOverlap(expanded)
         if verticalSizeClass == .compact { return expanded ? max(controls, full * 0.92) : max(controls, full * 0.7) }
@@ -349,13 +366,20 @@ Button { router.tab = .decorate } label: {
                     place.backdrop
                 }
             }
-            CharacterComposite(isWorking: running && !paused,
-                               animateLife: !showWage && reward == nil && !confirmStop && !showPlaces && !showStall,
-                               interactionID: interactionID, onInteract: playWithPiyak, talk: talk, snack: snack,
-                               onActivity: { if !thinking { activity = $0 } }, place: place, expanded: expanded)
-                // The room is wider than tall: in the tall panel it sits below the HUD row
-                // instead of floating in the middle with empty floor space underneath.
-                .padding(.top, place == .room && expanded ? topInset + 56 : 0)
+            // The farm plot grows with work, so the farm checks it twice a minute during a shift.
+            TimelineView(.periodic(from: .now, by: place == .farm && running ? 30 : 3_600)) { context in
+                CharacterComposite(isWorking: running && !paused,
+                                   animateLife: !showWage && reward == nil && !confirmStop && !showPlaces && !showStall && !showGarden
+                                       && photo == nil,
+                                   interactionID: interactionID, onInteract: playWithPiyak, talk: talk,
+                                   placeAction: placeAction, garden: place == .farm ? gardenPlot(at: context.date) : nil,
+                                   onBreak: running && paused, photoID: photoID, onPhoto: tookPhoto,
+                                   onActivity: { if !thinking { activity = $0 } }, place: place, expanded: expanded)
+            }
+            // The room is wider than tall: in the tall panel it sits below the HUD row
+            // instead of floating in the middle with empty floor space underneath.
+            .padding(.top, place == .room && expanded ? topInset + 56 : 0)
+            Color.white.opacity(flash).allowsHitTesting(false).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 10) {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .center, spacing: 10) {
@@ -418,9 +442,31 @@ Button { router.tab = .decorate } label: {
             roundButton(expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                         label: expanded ? "\(place.title) 작게 보기" : "\(place.title) 크게 보기") { expanded.toggle() }
             roundButton(place.symbol, label: "삐약이가 지낼 곳 고르기, 지금 \(place.title)") { showPlaces = true }
-            if place == .street {
+            switch place {
+            case .street:
                 roundButton("takeoutbag.and.cup.and.straw.fill", label: "골목 간식 노점", tint: PB.C.peach) { showStall = true }
                     .accessibilityHint("포인트로 간식을 사 주면 삐약이가 먹어요")
+            case .farm:
+                let ready = gardenPlot(at: .now)?.stage == 3
+                roundButton(ready ? "basket.fill" : "leaf.fill", label: ready ? "내 텃밭, 수확할 수 있어요" : "내 텃밭",
+                            tint: ready ? PB.C.brandYellow : PB.C.mint) { showGarden = true }
+                    .overlay(alignment: .topTrailing) {
+                        if ready {
+                            Circle().fill(PB.C.accent).frame(width: 12, height: 12)
+                                .overlay(Circle().strokeBorder(.white, lineWidth: 2)).offset(x: 2, y: -2)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityHint("씨앗을 심으면 근무한 시간만큼 자라고, 다 자라면 수확해요")
+            case .roof:
+                roundButton("camera.fill", label: "삐약이 사진 찍기", tint: PB.C.lilac) { takePhoto() }
+                    .disabled(takingPhoto)
+                    .accessibilityHint("삐약이가 포즈를 잡으면 사진을 찍어 저장하거나 공유할 수 있어요")
+            case .camp:
+                roundButton("flame.fill", label: "모닥불에 마시멜로 굽기", tint: PB.C.peach) { act(.roast) }
+                    .accessibilityHint("쉬는 시간에는 삐약이가 알아서 모닥불 앞에 앉아요")
+            case .room:
+                EmptyView()
             }
             if canTalk {
                 roundButton("bubble.left.fill", label: "삐약이에게 말 걸기") { showTalk = true }
@@ -516,6 +562,48 @@ Button { router.tab = .decorate } label: {
         guard now - lastInteractionAt >= 0.8 else { return }
         lastInteractionAt = now
         interactionID &+= 1
+    }
+
+    /// Plays something done at the place: a snack, a seed, a harvest, a marshmallow.
+    private func act(_ action: PlaceAction) {
+        placeAction = PlaceActionRequest(id: (placeAction?.id ?? 0) &+ 1, action: action)
+    }
+
+    /// The farm plot as the scene draws it: the crop and how far it has grown.
+    private func gardenPlot(at date: Date) -> GardenPlot? {
+        #if DEBUG && targetEnvironment(simulator)
+        // Launch-only visual QA: `-piyak_garden_preview corn:3` shows a crop at a stage without hours of work.
+        if let preview = UserDefaults.standard.string(forKey: "piyak_garden_preview") {
+            let parts = preview.split(separator: ":")
+            return GardenPlot(crop: String(parts.first ?? "lettuce"), stage: Int(parts.last ?? "3") ?? 3)
+        }
+        #endif
+        return Garden.planting(ledger: transactions, records: Garden.records(records), now: date)
+            .map { GardenPlot(crop: $0.crop.id, stage: $0.stage) }
+    }
+
+    /// The roof's photo spot: the chick strikes a pose and the scene takes the picture.
+    private func takePhoto() {
+        guard !takingPhoto else { return }
+        takingPhoto = true
+        photoID &+= 1
+    }
+
+    private func tookPhoto(_ picture: UIImage?) {
+        guard let picture, let framed = PiyakPhoto.framed(picture, place: place) else {
+            takingPhoto = false
+            activity = "사진을 찍지 못했어요. 다시 해 볼까?"
+            return
+        }
+        if !reduceMotion {
+            flash = 0.85
+            withAnimation(.easeOut(duration: 0.45)) { flash = 0 }
+        }
+        // A beat to see the pose and the flash before the print comes up.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 700))
+            photo = framed
+        }
     }
 
     /// How points and the estimate work, below the first screen.

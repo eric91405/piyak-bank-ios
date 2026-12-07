@@ -10,7 +10,7 @@ struct CollectionView: View {
     @AppStorage(PaySettings.kFirstWeekday, store: AppConfig.shared) private var firstWeekday = PayEstimates.defaultFirstWeekday
     @State private var tab = Tab.badges
 
-    enum Tab: Hashable { case badges, items, snacks }
+    enum Tab: Hashable { case badges, items, snacks, harvest }
 
     static let slotOrder: [DecorSlot] = [.bodyFront, .headTop, .eyes, .neck, .bg, .wallDeco, .bigFurniture, .floorProp, .rug,
                                          .streetProp, .farmProp, .roofProp, .campProp]
@@ -39,11 +39,13 @@ struct CollectionView: View {
                     Text("근무 배지").tag(Tab.badges)
                     Text("아이템 도감").tag(Tab.items)
                     Text("맛 도감").tag(Tab.snacks)
+                    Text("수확 도감").tag(Tab.harvest)
                 }.pickerStyle(.segmented)
                 switch tab {
                 case .badges: badgeList(stats)
                 case .items: itemBook
                 case .snacks: tasteBook
+                case .harvest: harvestBook
                 }
                 Text("배지는 기록을 기념할 뿐 포인트를 주지 않아요. 근무 시간에는 직접 추가한 기록도 들어가요.")
                     .font(.caption).foregroundStyle(PB.C.secondary)
@@ -147,6 +149,48 @@ struct CollectionView: View {
                 }
             }
             Text("상점가 골목의 간식 노점에서 포인트로 사 줄 수 있어요. 간식은 배지·레벨과 상관없어요.")
+                .font(.caption).foregroundStyle(PB.C.secondary)
+        }.gameCard()
+    }
+
+    /// Crops picked from the farm plot. Counted from the point ledger.
+    private var harvestBook: some View {
+        let harvested = Garden.harvested(in: transactions)
+        let kinds = Garden.crops.filter { (harvested[$0.id] ?? 0) > 0 }.count
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("텃밭 수확", systemImage: "basket.fill").font(PB.F.display(18, relativeTo: .headline))
+                Spacer()
+                Text("\(kinds) / \(Garden.crops.count)").font(PB.F.display(16, relativeTo: .subheadline)).monospacedDigit()
+                    .foregroundStyle(kinds == Garden.crops.count ? PB.C.accent : PB.C.secondary)
+            }
+            LazyVGrid(columns: [.init(.adaptive(minimum: 96), spacing: 10)], spacing: 10) {
+                ForEach(Garden.crops) { crop in
+                    let count = harvested[crop.id] ?? 0
+                    VStack(spacing: 4) {
+                        CropPicture(id: crop.id, tasted: count > 0).frame(height: 56)
+                            .overlay(alignment: .topTrailing) {
+                                if count == 0 { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(PB.C.secondary) }
+                            }
+                        Text(count > 0 ? crop.name : "아직 몰라요").font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                            .foregroundStyle(count > 0 ? PB.C.textBrown : PB.C.secondary)
+                        Text(count > 0 ? "\(count)번 수확" : "근무 \(GardenSheet.hours(crop.growTime))").font(.caption2).monospacedDigit()
+                            .foregroundStyle(PB.C.secondary)
+                    }
+                    .padding(8).frame(maxWidth: .infinity)
+                    .background {
+                        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        if count > 0 {
+                            shape.fill(PB.C.bg).overlay(shape.strokeBorder(PB.C.line, lineWidth: 2))
+                        } else {
+                            shape.fill(PB.C.bg.opacity(0.65))
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(count > 0 ? "\(crop.name), \(count)번 수확했어요" : "아직 수확하지 않은 작물, 근무 \(GardenSheet.hours(crop.growTime))")
+                }
+            }
+            Text("텃밭 농장의 내 텃밭에 씨앗을 심고, 근무 타이머로 일한 만큼 키워서 수확해요. 수확은 배지·레벨과 상관없어요.")
                 .font(.caption).foregroundStyle(PB.C.secondary)
         }.gameCard()
     }

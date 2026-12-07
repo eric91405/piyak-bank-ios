@@ -22,8 +22,15 @@ struct CharacterComposite: View {
     var onInteract: (() -> Void)?
     /// A spoken request from the home screen (말 걸기).
     var talk: PiyakTalkRequest?
-    /// A snack just bought at the street stall.
-    var snack: SnackServing?
+    /// Something just done at the place: a snack, a seed, a harvest, a marshmallow.
+    var placeAction: PlaceActionRequest?
+    /// The farm plot's crop, if any.
+    var garden: GardenPlot?
+    /// The shift is paused (잠깐 쉬기).
+    var onBreak = false
+    /// A new value asks for a photo (roof). `onPhoto` gets the picture, or nil if none could be taken.
+    var photoID = 0
+    var onPhoto: (UIImage?) -> Void = { _ in }
     var onActivity: (String) -> Void = { _ in }
     /// Set by the home screen. `nil` keeps the classic room framing used elsewhere.
     var place: PiyakPlace?
@@ -90,7 +97,8 @@ struct CharacterComposite: View {
                        animateInspection: !motionReduced,
                        allowsInspection: allowsInspection, inspectionYaw: inspectionYaw,
                        inspectionZoom: inspectionZoom, inspectionResetID: inspectionResetID,
-                       interactionID: interactionID, onInteract: onInteract, talk: talk, snack: snack,
+                       interactionID: interactionID, onInteract: onInteract, talk: talk, placeAction: placeAction,
+                       garden: garden, onBreak: onBreak, photoID: photoID, onPhoto: onPhoto,
                        onActivity: onActivity, place: showRoom ? place : nil, expanded: expanded,
                        debugPlaybackGate: debugPlaybackGate, playbackPauseReason: playbackPauseReason)
             // A SceneKit view exposes nothing useful to VoiceOver on its own, so the
@@ -152,7 +160,11 @@ struct PiyakSceneView: UIViewRepresentable {
     var interactionID = 0
     var onInteract: (() -> Void)?
     var talk: PiyakTalkRequest?
-    var snack: SnackServing?
+    var placeAction: PlaceActionRequest?
+    var garden: GardenPlot?
+    var onBreak = false
+    var photoID = 0
+    var onPhoto: (UIImage?) -> Void = { _ in }
     var onActivity: (String) -> Void = { _ in }
     var place: PiyakPlace?
     var expanded = false
@@ -177,8 +189,10 @@ struct PiyakSceneView: UIViewRepresentable {
         /// A request already present at the first update is not replayed.
         var talkSynced = false
         var lastTalkID: Int?
-        var snackSynced = false
-        var lastSnackID: Int?
+        var placeActionSynced = false
+        var lastPlaceActionID: Int?
+        var lastPhotoID: Int?
+        var onPhoto: (UIImage?) -> Void = { _ in }
         private var characterTap: UITapGestureRecognizer?
         private(set) var inspectionEnabled = false
         private weak var inspectionView: SCNView?
@@ -397,6 +411,7 @@ struct PiyakSceneView: UIViewRepresentable {
         }
         coordinator.onActivity = onActivity
         coordinator.onInteract = onInteract
+        coordinator.onPhoto = onPhoto
         let pauseReasonChanged = coordinator.playbackPauseReason != playbackPauseReason
         let resumed = animated && !coordinator.wasAnimating
         coordinator.playbackPauseReason = playbackPauseReason
@@ -415,7 +430,7 @@ struct PiyakSceneView: UIViewRepresentable {
             coordinator.captureInspectionCamera(in: view)
             if let stage {
                 coordinator.outdoorCamera = stage.camera
-                coordinator.behavior = PiyakOutdoorBehavior(stage: stage) { [weak coordinator] label in
+                coordinator.behavior = PiyakOutdoorBehavior(stage: stage, place: place ?? .street) { [weak coordinator] label in
                     Task { @MainActor [weak coordinator] in
                         guard let coordinator, !coordinator.invalidated, coordinator.sceneGeneration == generation,
                               coordinator.wasAnimating, coordinator.playbackPauseReason == nil,
@@ -481,7 +496,7 @@ struct PiyakSceneView: UIViewRepresentable {
         if allowsInspection && !animated && view.scene?.rootNode.action(forKey: "piyak.life") != nil {
             coordinator.behavior?.stop()
         }
-        if animated { coordinator.behavior?.configure(working: working) }
+        if animated { coordinator.behavior?.configure(working: working, onBreak: onBreak) }
         if (animated && !coordinator.wasAnimating) || (rendererActive && sceneChanged) || inspectionStarted {
             SCNTransaction.flush()
             view.setNeedsDisplay()
@@ -535,24 +550,49 @@ struct PiyakSceneView: UIViewRepresentable {
                 }
             }
         }
-        if !coordinator.snackSynced || coordinator.lastSnackID != snack?.id {
-            let hasPreviousValue = coordinator.snackSynced
-            coordinator.snackSynced = true
-            coordinator.lastSnackID = snack?.id
-            if hasPreviousValue, let snack {
-                if animated, coordinator.behavior?.eat(snack.snack) == true {
+        if !coordinator.placeActionSynced || coordinator.lastPlaceActionID != placeAction?.id {
+            let hasPreviousValue = coordinator.placeActionSynced
+            coordinator.placeActionSynced = true
+            coordinator.lastPlaceActionID = placeAction?.id
+            if hasPreviousValue, let placeAction {
+                if animated, coordinator.behavior?.perform(placeAction.action) == true {
                     SCNTransaction.flush()
                     view.setNeedsDisplay()
                 } else {
-                    // Paused (Reduce Motion, low power): the snack is still eaten, in words.
+                    // Paused (Reduce Motion, low power): it still happened, in words.
                     let generation = coordinator.sceneGeneration
                     Task { @MainActor [weak coordinator] in
                         guard let coordinator, !coordinator.invalidated,
                               coordinator.sceneGeneration == generation,
-                              coordinator.lastSnackID == snack.id else { return }
-                        coordinator.lastActivity = snack.snack.line
-                        coordinator.onActivity(snack.snack.line)
+                              coordinator.lastPlaceActionID == placeAction.id else { return }
+                        coordinator.lastActivity = placeAction.action.line
+                        coordinator.onActivity(placeAction.action.line)
                     }
+                }
+            }
+        }
+        // After the action, so a seed or a harvest is held until the chick gets to the plot.
+        if let behavior = coordinator.behavior {
+            behavior.showGarden(garden)
+            if !animated { view.setNeedsDisplay() }
+        }
+        if coordinator.lastPhotoID != photoID {
+            let hasPreviousValue = coordinator.lastPhotoID != nil
+            coordinator.lastPhotoID = photoID
+            if hasPreviousValue {
+                let generation = coordinator.sceneGeneration
+                let capture = { [weak view, weak coordinator] in
+                    DispatchQueue.main.async {
+                        guard let view, let coordinator, !coordinator.invalidated,
+                              coordinator.sceneGeneration == generation else { return }
+                        coordinator.onPhoto(Self.photo(of: view))
+                    }
+                }
+                if animated, coordinator.behavior?.pose(forPhoto: photoID, moment: capture) == true {
+                    SCNTransaction.flush()
+                    view.setNeedsDisplay()
+                } else {
+                    capture()
                 }
             }
         }
@@ -601,9 +641,62 @@ struct PiyakSceneView: UIViewRepresentable {
     }
 }
 
-/// A snack from the street stall for the scene to play once. A new `id` plays again,
+/// Something done at a place, for the scene to play once. A new `id` plays again,
 /// so buying the same snack twice is eaten twice.
-struct SnackServing: Equatable {
+struct PlaceActionRequest: Equatable {
     let id: Int
-    let snack: Snack
+    let action: PlaceAction
+}
+
+enum PlaceAction: Equatable {
+    case eat(Snack)
+    case plant(Crop)
+    case harvest(Crop)
+    case roast
+
+    /// Said instead when the scene cannot play it (Reduce Motion, low power).
+    var line: String {
+        switch self {
+        case .eat(let snack): snack.line
+        case .plant(let crop): "\(PiyakOutdoorBehavior.josa(crop.name, "을", "를")) 심었어! 일하면 쑥쑥 자랄 거야"
+        case .harvest(let crop): crop.line
+        case .roast: "마시멜로 구워 먹었어! 달콤해"
+        }
+    }
+}
+
+/// What the farm plot shows: a crop and how far it has grown (0 seed ... 3 ready).
+struct GardenPlot: Equatable {
+    let crop: String
+    let stage: Int
+}
+
+extension PiyakSceneView {
+    /// The scene as a 4:5 picture around the chick, for the roof's photo spot.
+    static func photo(of view: SCNView) -> UIImage? {
+        let image = view.snapshot()
+        let bounds = view.bounds
+        guard let cg = image.cgImage, bounds.width > 0, bounds.height > 0 else { return nil }
+        let scale = CGFloat(cg.width) / bounds.width
+        var center = CGPoint(x: bounds.midX, y: bounds.midY)
+        var height = min(bounds.height, bounds.width * 1.25)
+        if let chick = view.scene?.rootNode.childNode(withName: "piyak", recursively: true) {
+            let middle = view.projectPoint(chick.convertPosition(SCNVector3(0, 0.85, 0), to: nil))
+            let feet = view.projectPoint(chick.convertPosition(SCNVector3(0, 0, 0), to: nil))
+            let top = view.projectPoint(chick.convertPosition(SCNVector3(0, 1.75, 0), to: nil))
+            if middle.z > 0, middle.z < 1 {
+                center = CGPoint(x: CGFloat(middle.x), y: CGFloat(middle.y))
+                // Close enough that the chick fills a good part of the print, never so close
+                // that the picture gets blurry.
+                let tall = CGFloat(abs(feet.y - top.y))
+                height = min(height, max(tall * 2.3, 300))
+            }
+        }
+        let width = height / 1.25
+        let x = min(max(center.x - width / 2, 0), bounds.width - width)
+        let y = min(max(center.y - height * 0.6, 0), bounds.height - height)
+        let rect = CGRect(x: x * scale, y: y * scale, width: width * scale, height: height * scale).integral
+        guard let cropped = cg.cropping(to: rect) else { return image }
+        return UIImage(cgImage: cropped, scale: image.scale, orientation: .up)
+    }
 }
