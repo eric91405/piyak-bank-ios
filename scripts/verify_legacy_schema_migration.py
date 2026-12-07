@@ -31,6 +31,7 @@ CURRENT_FILES = (
     "Shared/EarningsCalculator.swift",
     "Shared/Economy.swift",
     "Shared/PiyakActivityPlan.swift",
+    "Shared/PiyakRoomLayout.swift",
     "Shared/RewardPolicy.swift",
     "Shared/RewardTracking.swift",
     "Shared/StoreMigration.swift",

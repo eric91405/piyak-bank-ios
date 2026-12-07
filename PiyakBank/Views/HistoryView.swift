@@ -30,30 +30,56 @@ struct HistoryView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 10) {
+                    // The month total as a yellow sticker, like the home work card.
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(selectedDate, format: .dateTime.year().month().locale(Locale(identifier: "ko_KR")))
-                            .font(.subheadline.bold()).foregroundStyle(PB.C.secondary)
-                        Text(monthTotal.won).font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                            .font(PB.F.display(14, relativeTo: .subheadline)).foregroundStyle(PB.C.brandYellow)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(PB.C.ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        Text(monthTotal.won).font(PB.F.display(44, relativeTo: .largeTitle)).monospacedDigit()
                             .minimumScaleFactor(0.6).lineLimit(1)
                         Text("이번에 선택한 달의 예상 수익 · 진행 중인 근무 포함")
-                            .font(.caption).foregroundStyle(PB.C.secondary)
-                    }.gameCard()
+                            .font(.caption.weight(.medium))
+                    }
+                    .foregroundStyle(PB.C.ink)
+                    .padding(.horizontal, 18).padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .sticker(PB.C.brandYellow, radius: 24, depth: 5)
+                    PaySettingsReader { settings in
+                        TimelineView(.periodic(from: .now, by: 60)) { context in
+                            PayInsightCards(insights: PayInsights(records: records, settings: settings, now: context.date),
+                                            now: context.date)
+                        }
+                    }
                     EarningsCalendar(selectedDate: $selectedDate)
                     HStack {
                         Text(selectedDate, format: .dateTime.month().day().weekday().locale(Locale(identifier: "ko_KR")))
-                            .font(.headline)
+                            .font(PB.F.display(19, relativeTo: .headline))
                         Spacer()
                         Text("\(dayRecords.count)개의 근무").font(.caption).foregroundStyle(PB.C.secondary)
                     }
                     if dayRecords.isEmpty {
-                        ContentUnavailableView("아직 조용한 하루예요", systemImage: "calendar.badge.plus",
-                                               description: Text("놓친 근무가 있다면 오른쪽 위 +로 추가해 주세요."))
+                        // ContentUnavailableView reports less height than it draws inside a ScrollView,
+                        // so its last line ended under the tab bar.
+                        VStack(spacing: 8) {
+                            Image(systemName: "calendar.badge.plus")
+                                .font(.system(size: 40, weight: .semibold)).foregroundStyle(PB.C.secondary)
+                                .padding(.bottom, 4)
+                            Text("아직 조용한 하루예요").font(PB.F.display(20, relativeTo: .title3))
+                                .foregroundStyle(PB.C.ink)
+                            Text("놓친 근무가 있다면 오른쪽 위 +로 추가해 주세요.")
+                                .font(.subheadline).foregroundStyle(PB.C.secondary)
+                        }
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity).padding(.vertical, 24)
+                        .accessibilityElement(children: .combine)
                     }
                     ForEach(dayRecords) { record in
                         VStack(alignment: .leading, spacing: 12) {
                             HStack {
                                 Label(record.isActive ? "진행 중인 근무" : "마친 근무", systemImage: record.isActive ? "clock.fill" : "checkmark.seal.fill")
-                                    .font(.subheadline.bold()).foregroundStyle(PB.C.accent)
+                                    .stickerTag(record.isActive ? PB.C.brandYellow : PB.C.mint)
                                 Spacer()
                                 if !record.isActive {
                                     Menu {
@@ -66,12 +92,16 @@ struct HistoryView: View {
                                             session.perform { deleting = try session.economy.revision(for: record) }
                                         }
                                     } label: {
-                                        Image(systemName: "ellipsis").padding(12).contentShape(Rectangle())
+                                        Image(systemName: "ellipsis").font(.subheadline.bold())
+                                            .foregroundStyle(PB.C.textBrown)
+                                            .frame(width: 34, height: 34)
+                                            .sticker(PB.C.surface, radius: 17, depth: 2, line: 2)
+                                            .frame(width: 44, height: 44).contentShape(Rectangle())
                                     }.accessibilityLabel("근무 기록 수정 또는 삭제")
                                 }
                             }
                             Text(EarningsCalculator.earned(on: selectedDate, segments: record.segments).won)
-                                .font(.system(.title2, design: .rounded, weight: .bold))
+                                .font(PB.F.display(28, relativeTo: .title2)).monospacedDigit()
                             Text("선택한 날짜에 해당하는 예상 수익").font(.caption).foregroundStyle(PB.C.secondary)
                             Text("\(record.startedAt.formatted(date: .abbreviated, time: .shortened)) → \(record.endedAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "지금")")
                                 .font(.caption).foregroundStyle(PB.C.secondary)
@@ -142,9 +172,9 @@ struct WorkRecordEditor: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     Text("직접 추가하거나 수정한 기록은 예상 수익에만 반영돼요. 추가 포인트는 없으며, 타이머로 이미 받은 포인트와 레벨은 유지돼요.")
                         .font(.footnote).foregroundStyle(.secondary)
-                }
+                }.stickerRows()
                 ForEach($drafts) { $draft in
-                    Section(draft.wage == "0" ? "휴식 구간" : "근무 구간") {
+                    Section {
                         DatePicker("시작", selection: $draft.start, in: ...Date())
                         DatePicker("종료", selection: $draft.end, in: ...Date())
                         HStack {
@@ -156,7 +186,8 @@ struct WorkRecordEditor: View {
                         if drafts.count > 1 {
                             Button("이 구간 삭제", role: .destructive) { drafts.removeAll { $0.id == draft.id } }
                         }
-                    }
+                    } header: { StickerHeader(draft.wage == "0" ? "휴식 구간" : "근무 구간") }
+                    .stickerRows()
                 }
                 Section {
                     Button("구간 추가", systemImage: "plus") {
@@ -165,8 +196,10 @@ struct WorkRecordEditor: View {
                     }
                 } footer: {
                     Text("구간은 겹칠 수 없고 한 기록은 최대 7일이에요. 수동 기록은 꾸미기 포인트를 적립하지 않아요.")
-                }
+                }.stickerRows()
             }
+            .stickerFormBackground()
+            .numberPadDismissal()
             .navigationTitle(revision == nil ? "놓친 근무 추가" : "근무 기록 수정").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }

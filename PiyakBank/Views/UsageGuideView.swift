@@ -78,10 +78,13 @@ struct UsageGuideView: View {
                             hero(height: typeSize.isAccessibilitySize ? 210 : min(380, max(235, geometry.size.height * 0.43)))
                                 .id("guide-top")
                             VStack(spacing: 12) {
-                                Text(page.eyebrow).font(.subheadline.weight(.semibold)).foregroundStyle(PB.C.accent)
+                                // The eyebrow as a small sticker in the page colour.
+                                Text(page.eyebrow).font(PB.F.display(15, relativeTo: .subheadline)).foregroundStyle(PB.C.ink)
                                     .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.horizontal, 12).padding(.vertical, 5)
+                                    .sticker(page.tint, radius: 12, depth: 2, line: 2)
                                 Text(page.title)
-                                    .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                                    .font(PB.F.display(34, relativeTo: .largeTitle))
                                     .fixedSize(horizontal: false, vertical: true)
                                     .accessibilityAddTraits(.isHeader)
                                     .accessibilityFocused($headingFocused)
@@ -136,8 +139,10 @@ struct UsageGuideView: View {
                 }
                 HStack(spacing: 6) {
                     ForEach(UsageGuidePage.allCases, id: \.rawValue) { item in
-                        Capsule().fill(item == page ? PB.C.accent : PB.C.secondary.opacity(0.18))
-                            .frame(width: item == page ? 26 : 7, height: 7)
+                        // The current page is an outlined yellow pill.
+                        Capsule().fill(item == page ? PB.C.brandYellow : PB.C.secondary.opacity(0.3))
+                            .overlay { if item == page { Capsule().strokeBorder(PB.C.line, lineWidth: 2) } }
+                            .frame(width: item == page ? 28 : 8, height: item == page ? 10 : 8)
                     }
                 }.accessibilityHidden(true)
             }
@@ -145,8 +150,9 @@ struct UsageGuideView: View {
             if !typeSize.isAccessibilitySize { position }
             if mode == .replay {
                 Button(action: onFinish) {
-                    Image(systemName: "xmark").font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44)
-                        .background(PB.C.surface, in: Circle())
+                    Image(systemName: "xmark").font(.system(size: 18, weight: .semibold)).foregroundStyle(PB.C.textBrown)
+                        .frame(width: 44, height: 44)
+                        .sticker(PB.C.surface, radius: 22, depth: 2)
                 }.accessibilityLabel("가이드 닫기")
             }
         }.padding(.horizontal, 24).padding(.vertical, 14)
@@ -162,15 +168,14 @@ struct UsageGuideView: View {
         UsageGuideSceneView(page: page, active: active, animated: motionAllowed)
             .allowsHitTesting(false).accessibilityHidden(true)
             .frame(height: height)
-            .background {
-                RoundedRectangle(cornerRadius: 36)
-                    .fill(LinearGradient(colors: [page.tint.opacity(0.8), PB.C.surface], startPoint: .topLeading, endPoint: .bottomTrailing))
-            }
+            // A flat bright panel with the sticker outline, like the home 3D panel.
+            .background(page.tint)
             .overlay(alignment: .topLeading) {
                 if !typeSize.isAccessibilitySize {
                     Label(page == .watch ? "iPhone + Apple Watch" : "삐약이와 함께", systemImage: page.symbol)
-                        .font(.caption.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 9)
-                        .background(PB.C.surface.opacity(0.92), in: Capsule())
+                        .font(PB.F.display(13, relativeTo: .caption)).foregroundStyle(PB.C.ink)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .sticker(.white, radius: 999, depth: 2, line: 2)
                         .padding(16).accessibilityHidden(true)
                 }
             }
@@ -179,22 +184,27 @@ struct UsageGuideView: View {
                     workExample.padding(14)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 36))
+            .stickerPanel(radius: 36)
     }
 
     private var workExample: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("예상 수익 · 사용 예시").font(.caption).foregroundStyle(PB.C.secondary)
+                Text("예상 수익 · 사용 예시").font(.caption.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
-                Text(exampleAmounts[exampleBeat].won).font(.system(.title2, design: .rounded, weight: .bold))
+                Text(exampleAmounts[exampleBeat].won).font(PB.F.display(28, relativeTo: .title2))
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
-            Text(exampleStates[exampleBeat]).font(.subheadline.bold()).foregroundStyle(PB.C.accent)
+            // The state as the dark tag of the home work card.
+            Text(exampleStates[exampleBeat]).font(PB.F.display(15, relativeTo: .subheadline)).foregroundStyle(PB.C.brandYellow)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(PB.C.ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .padding(14).background(PB.C.surface.opacity(0.96), in: RoundedRectangle(cornerRadius: 20))
+        // A small copy of the yellow work card.
+        .foregroundStyle(PB.C.ink)
+        .padding(14).sticker(PB.C.brandYellow, radius: 20, depth: 3)
         .accessibilityElement(children: .combine)
     }
 
@@ -217,26 +227,30 @@ struct UsageGuideView: View {
             }.font(.footnote).foregroundStyle(PB.C.secondary)
         case .decorate:
             VStack(spacing: 8) {
-                Text("타이머 근무 10분에 100P").font(.headline).foregroundStyle(PB.C.accent)
+                Text("타이머 근무 10분에 100P").font(PB.F.display(19, relativeTo: .headline))
                 Text("휴식 제외 · 시급과 무관 · 근무를 마칠 때 적립\n한국 시간 날짜별 최대 4,800P")
                     .font(.footnote).foregroundStyle(PB.C.secondary)
                 Text("포인트는 현금 가치가 없는 꾸미기 전용 보상이에요.")
                     .font(.caption).foregroundStyle(PB.C.secondary)
             }.multilineTextAlignment(.center).padding(18).frame(maxWidth: .infinity)
-                .background(PB.C.surface, in: RoundedRectangle(cornerRadius: 22))
+                .sticker(PB.C.surface, radius: 22, depth: 4)
         }
     }
 
     private var footer: some View {
         HStack(spacing: 12) {
             if page != .welcome {
-                Button("이전") { move(by: -1) }
-                    .font(.body.weight(.semibold)).frame(minWidth: 60, minHeight: 52)
+                // A white sticker only as wide as its word.
+                Button { move(by: -1) } label: { Text("이전").padding(.horizontal, 8) }
+                    .buttonStyle(GameButtonStyle.white)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             Button {
                 if page == .decorate { onFinish() } else { move(by: 1) }
             } label: {
+                // The style keeps button words on one line; this one may wrap at large text sizes.
                 Text(page == .decorate ? (mode == .firstLaunch ? "기본 시급 설정하기" : "가이드 마치기") : "다음")
+                    .lineLimit(nil)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }.buttonStyle(GameButtonStyle())
         }

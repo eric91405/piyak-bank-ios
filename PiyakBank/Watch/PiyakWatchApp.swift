@@ -18,6 +18,12 @@ struct WatchRootView: View {
     @EnvironmentObject var sync: WatchSync
     @State private var confirmStop = false
     @State private var stopCommand: WatchCommand?
+    #if DEBUG && targetEnvironment(simulator)
+    /// `-piyak_watch_page 1` opens the controls page for App Store screenshots.
+    @State private var page = UserDefaults.standard.integer(forKey: "piyak_watch_page")
+    #else
+    @State private var page = 0
+    #endif
     private var state: SessionSnapshot { sync.lastReceived?.snapshot ?? .empty }
 
     private var mascot: Image {
@@ -26,7 +32,7 @@ struct WatchRootView: View {
     }
 
     var body: some View {
-        TabView {
+        TabView(selection: $page) {
             TimelineView(.periodic(from: .now, by: 1)) { timeline in
                 VStack(spacing: 8) {
                     mascot.resizable().scaledToFit().frame(height: 56).accessibilityHidden(true)
@@ -41,11 +47,11 @@ struct WatchRootView: View {
                         Text("마지막 동기화 기준 · 연결 대기").font(.caption2).foregroundStyle(.orange)
                     }
                 }
-            }
+            }.tag(0)
             ScrollView {
                 VStack(spacing: 10) {
                     Text("삐약 컨트롤").font(.headline)
-                    Text("시급 \((state.preferredWage ?? 10_000).won)")
+                    Text("시급 \((state.preferredWage ?? EarningsCalculator.defaultWage()).won)")
                         .font(.caption).foregroundStyle(.secondary)
                     if state.isRunning {
                         Button(state.isPaused ? "계속 일하기" : "잠깐 쉬기") {
@@ -64,7 +70,7 @@ struct WatchRootView: View {
                     if sync.isSending { ProgressView("iPhone 확인 중") }
                     if !sync.isReachable { Text("근무 제어는 iPhone 연결이 필요해요.").font(.caption2) }
                 }.buttonStyle(.borderedProminent).disabled(sync.isSending)
-            }
+            }.tag(1)
             VStack(spacing: 8) {
                 mascot.resizable().scaledToFit().frame(height: 112).accessibilityHidden(true)
                 Text("너의 작은 친구, 삐약이").font(.headline)
@@ -72,7 +78,7 @@ struct WatchRootView: View {
                     .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 8)
-            }
+            }.tag(2)
         }
         .tabViewStyle(.verticalPage)
         .confirmationDialog("근무를 마치고 기록할까요?", isPresented: $confirmStop) {

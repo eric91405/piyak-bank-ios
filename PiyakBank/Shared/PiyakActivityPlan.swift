@@ -9,6 +9,10 @@ struct PiyakRoomPoint: Equatable, Sendable {
 
 enum PiyakActivity: String, Sendable {
     case greet, celebrate, lookAround, stretch, water, read, work, piano, rest, watch, pet, play, inspect, tidy
+    // The attic's telescope.
+    case stargaze
+    // Only on request (말 걸기); never part of the routine walk.
+    case dance, comfort, nap
 
     var title: String {
         switch self {
@@ -26,6 +30,10 @@ enum PiyakActivity: String, Sendable {
         case .play: "장난감을 가지고 노는 중"
         case .inspect: "새로운 소품을 살펴보는 중"
         case .tidy: "내 물건을 가지런히 정리하는 중"
+        case .stargaze: "망원경으로 하늘을 보는 중"
+        case .dance: "신나게 춤추는 중"
+        case .comfort: "토닥토닥 위로하는 중"
+        case .nap: "꾸벅꾸벅 조는 중"
         }
     }
 }
@@ -35,13 +43,22 @@ struct PiyakRoomVisit: Equatable, Sendable {
     var point: PiyakRoomPoint
     var facing: PiyakRoomPoint
     var duration: TimeInterval
+    /// For `.rest`: the node the chick sits on (the sofa's seat unless set; the bed's in the bedroom).
+    var seat: String? = nil
+    /// Shown instead of the activity's own line.
+    var label: String? = nil
+    /// Falls asleep: little z's float up once the eyes close (the bedroom's nap).
+    var dozes = false
+
+    var title: String { label ?? activity.title }
 }
 
 enum PiyakActivityPlan {
     static let home = PiyakRoomPoint(x: 0.15, z: 0.45)
     static let frontAisle = 1.12
 
-    static func itinerary(equipped: [String: String], working: Bool) -> [PiyakRoomVisit] {
+    static func itinerary(equipped: [String: String], working: Bool,
+                          layout: PiyakRoomLayout = .standard) -> [PiyakRoomVisit] {
         var visits = [visit(.greet, home, facing: .init(x: 2, z: 6), seconds: 4)]
         let prop = equipped["floorProp"].map { id -> PiyakRoomVisit in
             let activity: PiyakActivity
@@ -53,7 +70,7 @@ enum PiyakActivityPlan {
             case "floorProp.coin_pile": activity = .tidy
             default: activity = .inspect
             }
-            return visit(activity, .init(x: 0.83, z: 0.73), facing: .init(x: 1.65, z: 0.5), seconds: 7)
+            return visit(activity, layout.prop.visit, facing: layout.prop.point, seconds: 7)
         }
         let furniture = equipped["bigFurniture"].map { id -> PiyakRoomVisit in
             let activity: PiyakActivity
@@ -65,13 +82,15 @@ enum PiyakActivityPlan {
             case "bigFurniture.tv": activity = .watch
             default: activity = .tidy
             }
-            return visit(activity, .init(x: -1.28, z: 0.16), facing: .init(x: -1.45, z: -0.9), seconds: 9)
+            return visit(activity, layout.furniture.visit, facing: layout.furniture.point, seconds: 9)
         }
         // While working, spend the first longer visit at the desk; otherwise greet the pet/plant first.
         if working, let furniture { visits.append(furniture) }
         if let prop { visits.append(prop) }
         visits.append(visit(.lookAround, .init(x: -0.45, z: 1.12), facing: .init(x: -2, z: 2), seconds: 3))
         if !working, let furniture { visits.append(furniture) }
+        // The room's own bed or telescope, between shifts.
+        if !working { visits += layout.extras }
         visits.append(visit(.stretch, .init(x: 0.05, z: 0.66), facing: .init(x: 2, z: 6), seconds: 5))
         visits.append(visit(.lookAround, .init(x: 0.58, z: 1.12), facing: .init(x: 2, z: -1), seconds: 3))
         return visits
@@ -81,10 +100,11 @@ enum PiyakActivityPlan {
     /// competing actions. Greetings stay on the current safe floor waypoint;
     /// equipped-object visits reuse the same contact points as the normal walk.
     static func reaction(equipped: [String: String], working: Bool,
-                         sequence: UInt64, at point: PiyakRoomPoint) -> PiyakRoomVisit {
+                         sequence: UInt64, at point: PiyakRoomPoint,
+                         layout: PiyakRoomLayout = .standard) -> PiyakRoomVisit {
         var choices = [visit(.greet, point, facing: .init(x: 2, z: 6), seconds: 2.4),
                        visit(.celebrate, point, facing: .init(x: 2, z: 6), seconds: 2.8)]
-        choices += itinerary(equipped: equipped, working: working)
+        choices += itinerary(equipped: equipped, working: working, layout: layout)
             .filter { ![.greet, .lookAround, .stretch].contains($0.activity) }
             .map { original in
                 var choice = original
@@ -92,6 +112,31 @@ enum PiyakActivityPlan {
                 return choice
             }
         return choices[Int(sequence % UInt64(choices.count))]
+    }
+
+    /// A spoken request. Water, read and nap use the matching equipped object
+    /// (plant, bookshelf or desk, sofa) at the same contact point as the walk;
+    /// everything else, or a request with no such object, plays where the chick stands.
+    static func request(_ activity: PiyakActivity, equipped: [String: String], working: Bool,
+                        at point: PiyakRoomPoint, layout: PiyakRoomLayout = .standard) -> PiyakRoomVisit {
+        let object: PiyakActivity? = switch activity {
+        case .water, .read: activity
+        case .nap: .rest
+        default: nil
+        }
+        if let object, var visit = itinerary(equipped: equipped, working: working, layout: layout)
+            .first(where: { $0.activity == object }) {
+            visit.duration = object == .rest ? 6 : 5
+            return visit
+        }
+        let seconds: TimeInterval = switch activity {
+        case .greet: 2.4
+        case .celebrate: 2.8
+        case .nap: 6
+        case .read, .water: 5
+        default: 4.2
+        }
+        return visit(activity, point, facing: .init(x: 2, z: 6), seconds: seconds)
     }
 
     static func route(from start: PiyakRoomPoint, to end: PiyakRoomPoint) -> [PiyakRoomPoint] {

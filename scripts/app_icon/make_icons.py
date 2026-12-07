@@ -8,7 +8,7 @@ Writes (all 1024x1024 PNG, no alpha channel):
   PiyakBank/Assets.xcassets/AppIcon.appiconset/AppIcon_1024_dark.png    iOS 18+ dark
   PiyakBank/Assets.xcassets/AppIcon.appiconset/AppIcon_1024_tinted.png  iOS 18+ tinted (grayscale)
   PiyakWatch Watch App/Assets.xcassets/AppIcon.appiconset/AppIcon_1024.png  circular-safe framing
-Needs Pillow and NumPy. The master comes from render_chick.py.
+Needs Pillow and NumPy. The master comes from RenderChick.swift (see README.md).
 """
 import json
 import math
@@ -20,9 +20,9 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[2]
 SIZE = 1024
-# The master is rendered with a 2.6-unit wide frame. The iOS icon uses the central
-# 2.22 units (same view as a 50 mm lens); the watch keeps a little more room because
-# watchOS masks the icon to a circle.
+# Crop ratios of the master: the iOS icon keeps the central 2.22 / 2.6 of its width; the
+# watch keeps 2.5 / 2.6, a little more room, because watchOS masks the icon to a circle.
+# (The numbers are the frame widths, in model units, of the first Blender master.)
 MASTER_FRAME, IOS_FRAME, WATCH_FRAME = 2.6, 2.22, 2.5
 
 # Brand purple (PB.C.accent #6653BE) as a soft vertical gradient with a glow behind the head.

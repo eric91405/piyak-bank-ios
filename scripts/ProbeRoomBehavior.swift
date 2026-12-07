@@ -7,7 +7,7 @@ import Darwin
 /// with simulators and other GPU work stopped. No wall-clock sleeps or timers.
 ///
 /// xcrun swiftc -DDEBUG PiyakBank/Views/PiyakScene.swift \
-///   PiyakBank/Shared/PiyakActivityPlan.swift PiyakBank/Views/PiyakBehavior.swift \
+///   PiyakBank/Shared/PiyakActivityPlan.swift PiyakBank/Shared/PiyakRoomLayout.swift PiyakBank/Views/PiyakBehavior.swift \
 ///   scripts/ProbeRoomBehavior.swift -o /tmp/piyak-behavior-probe
 /// /tmp/piyak-behavior-probe /tmp/piyak-behavior-evidence
 ///

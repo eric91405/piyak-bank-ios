@@ -23,6 +23,7 @@ final class PiyakBehavior {
     private let scene: SCNScene
     private let chick: SCNNode
     private let equipped: [String: String]
+    private let layout: PiyakRoomLayout
     private let rig: [String: SCNNode]
     private let rest: [RestPose]
     private let movingProps: [RestPose]
@@ -30,10 +31,15 @@ final class PiyakBehavior {
     private let wateringCan: SCNNode
     private let drops: [SCNNode]
     private let notes: [SCNNode]
+    private let hearts: [SCNNode]
+    /// The z's over a napping chick.
+    private let snores: [SCNNode]
     // SwiftUI configures from the main thread while SceneKit samples actions on
     // its render thread. Pose changes and action generations must be serialized.
     private let stateLock = NSRecursiveLock()
     private var working: Bool?
+    /// A paused shift spent at the room's bed or telescope (`layout.breakVisit`).
+    private var resting = false
     private var generation: UInt64 = 0
     private var activeVisit: PiyakRoomVisit?
     private var dismountDestination: PiyakRoomPoint?
@@ -43,9 +49,10 @@ final class PiyakBehavior {
     private var activity = ""
     private let announce: (String) -> Void
 
-    init?(scene: SCNScene, equipped: [String: String], announce: @escaping (String) -> Void) {
+    init?(scene: SCNScene, equipped: [String: String], layout: PiyakRoomLayout = .standard,
+          announce: @escaping (String) -> Void) {
         guard let chick = scene.rootNode.childNode(withName: "piyak", recursively: false) else { return nil }
-        self.scene = scene; self.chick = chick; self.equipped = equipped; self.announce = announce
+        self.scene = scene; self.chick = chick; self.equipped = equipped; self.layout = layout; self.announce = announce
         let names = ["bodyRig", "headRig", "eyes", "wing.left", "wing.right", "foot.left", "foot.right"]
         rig = Dictionary(uniqueKeysWithValues: names.compactMap { name in
             chick.childNode(withName: name, recursively: true).map { (name, $0) }
@@ -72,6 +79,16 @@ final class PiyakBehavior {
             let node = Self.node(text, 0xB696DA); node.scale = SCNVector3(0.18, 0.18, 0.18)
             node.isHidden = true; scene.rootNode.addChildNode(node); return node
         }
+        hearts = (0..<2).map { _ in
+            let heart = Self.makeHeart(); heart.isHidden = true; chick.addChildNode(heart); return heart
+        }
+        snores = (0..<3).map { i in
+            let text = SCNText(string: i == 1 ? "z" : "Z", extrusionDepth: 0.02)
+            text.font = .systemFont(ofSize: 1, weight: .heavy); text.flatness = 0.15
+            let node = Self.node(text, 0x7B6FC6)
+            node.constraints = [SCNBillboardConstraint()]
+            node.isHidden = true; scene.rootNode.addChildNode(node); return node
+        }
     }
 
     var currentActivity: String {
@@ -79,10 +96,15 @@ final class PiyakBehavior {
         return activity
     }
 
-    func configure(working: Bool) {
+    func configure(working: Bool) { configure(working: working, onBreak: false) }
+
+    /// A paused shift sends the chick to the room's bed or telescope, if it has one.
+    func configure(working: Bool, onBreak: Bool) {
         stateLock.lock(); defer { stateLock.unlock() }
-        guard self.working != working else { return }
+        let resting = onBreak && layout.breakVisit != nil
+        guard self.working != working || self.resting != resting else { return }
         self.working = working
+        self.resting = resting
         isReacting = false
         reactionActivity = nil
         generation &+= 1
@@ -104,7 +126,7 @@ final class PiyakBehavior {
             dismountDestination = nil
         }
         // First reach the standard starting point from the current pose, including after a mode change.
-        actions += routine(from: routeStart, working: working, token: token)
+        actions += life(from: routeStart, working: working, token: token)
         scene.rootNode.runAction(.sequence(actions), forKey: "piyak.life")
     }
 
@@ -114,8 +136,96 @@ final class PiyakBehavior {
     @discardableResult
     func react() -> Bool {
         stateLock.lock(); defer { stateLock.unlock() }
-        guard let working, !isReacting, !scene.isPaused, !scene.rootNode.isPaused,
-              scene.rootNode.action(forKey: "piyak.life") != nil else { return false }
+        guard var reaction = interrupt() else { return false }
+        let selected = PiyakActivityPlan.reaction(equipped: equipped, working: reaction.working,
+                                                  sequence: reactionSequence, at: reaction.start, layout: layout)
+        reactionSequence &+= 1
+        reactionActivity = selected.activity
+        if selected.activity != .greet && selected.activity != .celebrate {
+            // Acknowledge immediately where the chick is standing before the
+            // longer walk to an object. Never teleport across room furniture.
+            let hello = PiyakRoomVisit(activity: .greet, point: reaction.start,
+                                       facing: .init(x: 2, z: 6), duration: 1.4)
+            reaction.actions += visit(hello, token: reaction.token)
+        }
+        reaction.actions += travel(from: reaction.start, to: selected.point, working: reaction.working, token: reaction.token)
+        reaction.actions += visit(selected, token: reaction.token)
+        finish(reaction, at: selected.point)
+        return true
+    }
+
+    /// A spoken request (말 걸기): the same one-at-a-time rules as a touch, but the
+    /// activity and the chick's line come from the request. The line stays up
+    /// while the chick walks to the plant, bookshelf or sofa and while it acts.
+    @discardableResult
+    func respond(_ activity: PiyakActivity, saying line: String) -> Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        guard var reaction = interrupt() else { return false }
+        let selected = PiyakActivityPlan.request(activity, equipped: equipped, working: reaction.working,
+                                                 at: reaction.start, layout: layout)
+        reactionActivity = selected.activity
+        reaction.actions += travel(from: reaction.start, to: selected.point, working: reaction.working,
+                                   label: line, token: reaction.token)
+        reaction.actions += visit(selected, label: line, token: reaction.token)
+        finish(reaction, at: selected.point)
+        return true
+    }
+
+    /// 갈 곳: walks over a little faster than the stroll, turns to the spot, says what it is
+    /// there for and looks it over while the spot opens; or, after a purchase, cheers at it.
+    @discardableResult
+    func go(to spot: PiyakSpot, admire: Bool, arrived: @escaping () -> Void) -> Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        guard let stand = layout.stand(at: spot.kind), var reaction = interrupt(force: true) else { return false }
+        reactionActivity = nil
+        let token = reaction.token
+        reaction.actions += travel(from: reaction.start, to: stand.point, working: reaction.working,
+                                   label: spot.walkLabel, hurry: true, token: token)
+        if admire {
+            // Beside the new piece, turned to the viewer so the joy shows on its face.
+            let viewer = PiyakRoomPoint(x: stand.point.x + 1.85, z: stand.point.z + 5.55)
+            let cheer = PiyakRoomVisit(activity: .celebrate, point: stand.point, facing: viewer, duration: 3)
+            reaction.actions += visit(cheer, label: "새로 들인 게 마음에 쏙 들어!", token: token)
+        } else {
+            let look = PiyakRoomVisit(activity: .inspect, point: stand.point, facing: stand.facing, duration: 3.2)
+            var actions = visit(look, label: spot.arrival, token: token)
+            // After the turn and the line: the spot opens while the chick looks it over.
+            actions.insert(event(token: token) { _ in arrived() }, at: 3)
+            reaction.actions += actions
+        }
+        finish(reaction, at: stand.point)
+        return true
+    }
+
+    /// The room's bed or telescope (`layout.breakVisit`, the nap or the stargazing), picked
+    /// on the home screen (갈 곳): the chick spends `seconds` there, as on a break, and then
+    /// goes back to its walk. `false` when the room has neither, or the scene is paused.
+    @discardableResult
+    func spendBreakVisit(_ activity: PiyakActivity, for seconds: TimeInterval) -> Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        guard var visit = layout.breakVisit, visit.activity == activity,
+              var reaction = interrupt(force: true) else { return false }
+        reactionActivity = nil
+        visit.duration = seconds
+        reaction.actions += travel(from: reaction.start, to: visit.point, working: reaction.working,
+                                   label: visit.title, token: reaction.token)
+        reaction.actions += self.visit(visit, token: reaction.token)
+        finish(reaction, at: visit.point)
+        return true
+    }
+
+    private struct Reaction {
+        let working: Bool
+        let token: UInt64
+        let start: PiyakRoomPoint
+        var actions: [SCNAction]
+    }
+
+    /// Stops the routine for a reaction; first gets safely off the sofa if needed.
+    /// Call with the state lock held.
+    private func interrupt(force: Bool = false) -> Reaction? {
+        guard let working, force || !isReacting, !scene.isPaused, !scene.rootNode.isPaused,
+              scene.rootNode.action(forKey: "piyak.life") != nil else { return nil }
         let floorPoint = dismountDestination ?? (activeVisit?.activity == .rest ? activeVisit?.point : nil)
         generation &+= 1
         let token = generation
@@ -132,19 +242,12 @@ final class PiyakBehavior {
         } else {
             dismountDestination = nil
         }
-        let selected = PiyakActivityPlan.reaction(equipped: equipped, working: working,
-                                                  sequence: reactionSequence, at: routeStart)
-        reactionSequence &+= 1
-        reactionActivity = selected.activity
-        if selected.activity != .greet && selected.activity != .celebrate {
-            // Acknowledge immediately where the chick is standing before the
-            // longer walk to an object. Never teleport across room furniture.
-            let hello = PiyakRoomVisit(activity: .greet, point: routeStart,
-                                       facing: .init(x: 2, z: 6), duration: 1.4)
-            actions += visit(hello, token: token)
-        }
-        actions += travel(from: routeStart, to: selected.point, working: working, token: token)
-        actions += visit(selected, token: token)
+        return Reaction(working: working, token: token, start: routeStart, actions: actions)
+    }
+
+    private func finish(_ reaction: Reaction, at end: PiyakRoomPoint) {
+        var actions = reaction.actions
+        let token = reaction.token
         // This scene-clock cooldown pauses with the view. Rapid taps cannot
         // queue another reaction while a pose or the final settling is active.
         actions.append(.wait(duration: 0.6))
@@ -152,16 +255,15 @@ final class PiyakBehavior {
             behavior.isReacting = false
             behavior.reactionActivity = nil
         })
-        actions += routine(from: selected.point, working: working, token: token)
+        actions += life(from: end, working: reaction.working, token: token)
         scene.rootNode.runAction(.sequence(actions), forKey: "piyak.life")
-        return true
     }
 
     func stop() {
         stateLock.lock(); defer { stateLock.unlock() }
         generation &+= 1
         scene.rootNode.removeAction(forKey: "piyak.life")
-        working = nil
+        working = nil; resting = false
         isReacting = false; reactionActivity = nil
         activeVisit = nil; dismountDestination = nil; activity = ""
         neutral()
@@ -171,11 +273,21 @@ final class PiyakBehavior {
 
     private var point: PiyakRoomPoint { .init(x: Double(chick.position.x), z: Double(chick.position.z)) }
 
+    /// The walk, or a paused shift at the bed or telescope. Call with the state lock held.
+    private func life(from start: PiyakRoomPoint, working: Bool, token: UInt64) -> [SCNAction] {
+        guard resting, let rest = layout.breakVisit else { return routine(from: start, working: working, token: token) }
+        var actions = travel(from: start, to: rest.point, working: false, label: rest.title, token: token)
+        // Now and then the chick gets up for a stretch, then settles in again.
+        let stretch = PiyakRoomVisit(activity: .stretch, point: rest.point, facing: .init(x: 2, z: 6), duration: 3.5)
+        actions.append(.repeatForever(.sequence(visit(rest, token: token) + visit(stretch, token: token))))
+        return actions
+    }
+
     private func routine(from start: PiyakRoomPoint, working: Bool, token: UInt64) -> [SCNAction] {
         var actions = travel(from: start, to: PiyakActivityPlan.home, working: working, token: token)
         var cursor = PiyakActivityPlan.home
         var loop: [SCNAction] = []
-        for destination in PiyakActivityPlan.itinerary(equipped: equipped, working: working) {
+        for destination in PiyakActivityPlan.itinerary(equipped: equipped, working: working, layout: layout) {
             loop += travel(from: cursor, to: destination.point, working: working, token: token)
             loop += visit(destination, token: token)
             cursor = destination.point
@@ -185,10 +297,10 @@ final class PiyakBehavior {
         return actions
     }
 
-    private func visit(_ destination: PiyakRoomVisit, token: UInt64) -> [SCNAction] {
+    private func visit(_ destination: PiyakRoomVisit, label: String? = nil, token: UInt64) -> [SCNAction] {
         [turn(toward: heading(from: destination.point, to: destination.facing), token: token),
          event(token: token) { $0.activeVisit = destination },
-         announcement(destination.activity.title, token: token),
+         announcement(label ?? destination.title, token: token),
          pose(duration: destination.duration, token: token) { behavior, elapsed in
              behavior.perform(destination, elapsed: elapsed)
          },
@@ -201,21 +313,24 @@ final class PiyakBehavior {
          }]
     }
 
-    private func travel(from: PiyakRoomPoint, to: PiyakRoomPoint, working: Bool, token: UInt64) -> [SCNAction] {
+    /// `hurry`: a brisker trot, for a spot picked on the home screen.
+    private func travel(from: PiyakRoomPoint, to: PiyakRoomPoint, working: Bool,
+                        label: String = "우리 방을 산책하는 중", hurry: Bool = false, token: UInt64) -> [SCNAction] {
         var current = from
         var actions: [SCNAction] = []
+        let stride = hurry ? 0.42 : 0.56
         for destination in PiyakActivityPlan.route(from: from, to: to) {
             let start = current
-            let duration = max(0.55, start.distance(to: destination) / (working ? 0.42 : 0.36))
+            let duration = max(0.55, start.distance(to: destination) / (hurry ? 0.7 : working ? 0.42 : 0.36))
             actions.append(turn(toward: heading(from: start, to: destination), token: token))
-            actions.append(announcement("우리 방을 산책하는 중", token: token))
+            actions.append(announcement(label, token: token))
             actions.append(pose(duration: duration, token: token) { behavior, t in
                 let progress = min(1, t / duration)
                 behavior.neutral()
                 behavior.chick.position = SCNVector3(SCNFloat(start.x + (destination.x - start.x) * progress), 0,
                                                SCNFloat(start.z + (destination.z - start.z) * progress))
                 let envelope = min(Self.smooth(t / 0.18), Self.smooth((duration - t) / 0.18))
-                let gait = sin(t * .pi * 2 / 0.56) * envelope
+                let gait = sin(t * .pi * 2 / stride) * envelope
                 // The root stays on the floor; alternate feet lift while the planted foot bears weight.
                 behavior.rig["foot.left"]?.position.y += SCNFloat(max(0, gait) * 0.12)
                 behavior.rig["foot.right"]?.position.y += SCNFloat(max(0, -gait) * 0.12)
@@ -340,6 +455,7 @@ final class PiyakBehavior {
         rest.forEach { $0.restore() }; movingProps.forEach { $0.restore() }
         book.isHidden = true; wateringCan.isHidden = true
         drops.forEach { $0.isHidden = true }; notes.forEach { $0.isHidden = true }
+        hearts.forEach { $0.isHidden = true }; snores.forEach { $0.isHidden = true }
     }
 
     private func perform(_ visit: PiyakRoomVisit, elapsed t: Double) {
@@ -401,12 +517,13 @@ final class PiyakBehavior {
                 for (i, note) in notes.enumerated() {
                     let p = (t * 0.4 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
                     note.isHidden = envelope < 0.2
-                    note.position = SCNVector3(SCNFloat(-1.8 + Double(i) * 0.32), SCNFloat(1.4 + p * 0.55), -0.7)
+                    note.position = SCNVector3(SCNFloat(layout.furniture.x - 0.35 + Double(i) * 0.32), SCNFloat(1.4 + p * 0.55),
+                                               SCNFloat(layout.furniture.z + 0.2))
                     note.opacity = CGFloat(sin(p * .pi) * envelope)
                 }
             }
         case .rest:
-            if let seat = scene.rootNode.childNode(withName: "interaction.seat", recursively: true) {
+            if let seat = scene.rootNode.childNode(withName: visit.seat ?? "interaction.seat", recursively: true) {
                 let destination = seat.convertPosition(SCNVector3Zero, to: scene.rootNode)
                 let enter = Self.smooth(t / 1.25), leave = Self.smooth((visit.duration - t) / 1.25)
                 let p = min(enter, leave)
@@ -424,6 +541,19 @@ final class PiyakBehavior {
                 rig["headRig"]?.position.y -= SCNFloat(0.15 * p)
                 rig["headRig"]?.eulerAngles.z = SCNFloat(sin(t * 0.85) * 0.08 * envelope)
                 if t > 2, t < visit.duration - 1.5 { rig["eyes"]?.scale.y *= 0.15 }
+                if visit.dozes {
+                    // Rising from above the hat brim, up and to the side, growing as they go.
+                    let asleep = Self.smooth((t - 2.4) / 0.8) * Self.smooth((visit.duration - 1.6 - t) / 0.4)
+                    for (i, snore) in snores.enumerated() {
+                        let q = (t * 0.32 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+                        let size = SCNFloat(0.2 + q * 0.16)
+                        snore.isHidden = asleep < 0.02
+                        snore.scale = SCNVector3(size, size, size)
+                        snore.position = SCNVector3(destination.x + SCNFloat(0.34 + q * 0.34 + sin(q * 6 + Double(i)) * 0.05),
+                                                    destination.y + SCNFloat(1.3 + q * 0.62), destination.z + 0.1)
+                        snore.opacity = CGFloat(sin(q * .pi) * asleep)
+                    }
+                }
             }
         case .pet:
             rig["wing.right"]?.eulerAngles.x = SCNFloat((-0.85 + sin(t * 4) * 0.14) * envelope)
@@ -437,10 +567,69 @@ final class PiyakBehavior {
             rig["wing.left"]?.eulerAngles.x = SCNFloat((-0.9 + sin(t * 3.5) * 0.16) * envelope)
             rig["wing.right"]?.eulerAngles.x = SCNFloat((-0.9 - sin(t * 3.5) * 0.16) * envelope)
             rig["headRig"]?.eulerAngles.x = SCNFloat(0.16 * envelope)
+        case .stargaze:
+            // Leans in to the eyepiece with a wing on the tube; now and then looks up
+            // from it, then back.
+            let look = max(0, sin(t * 0.7 - 1.2))
+            rig["bodyRig"]?.eulerAngles.x = SCNFloat(0.08 * envelope)
+            rig["headRig"]?.eulerAngles.x = SCNFloat((0.12 - look * 0.32) * envelope)
+            rig["headRig"]?.eulerAngles.y = SCNFloat(look * 0.18 * envelope)
+            rig["wing.right"]?.eulerAngles.x = SCNFloat((-1.05 + look * 0.25) * envelope)
+            rig["wing.left"]?.eulerAngles.x = SCNFloat(-0.55 * envelope)
         case .watch, .inspect:
             rig["headRig"]?.eulerAngles.z = SCNFloat(sway * 0.16)
             rig["headRig"]?.eulerAngles.x = SCNFloat(-0.05 * envelope)
             rig["wing.right"]?.eulerAngles.z += SCNFloat(max(0, sway) * 0.3)
+        case .dance, .comfort, .nap:
+            Self.perform(visit.activity, rig: rig, hearts: hearts, elapsed: t, duration: visit.duration, envelope: envelope)
+        }
+    }
+
+    /// Poses only played on request. Shared with the outdoor walk so both places move
+    /// the same way; the root stays planted (no floating), like every other pose.
+    static func perform(_ activity: PiyakActivity, rig: [String: SCNNode], hearts: [SCNNode],
+                        elapsed t: Double, duration: Double, envelope: Double) {
+        switch activity {
+        case .dance:
+            // Side-to-side bounce on a steady beat, wings taking turns.
+            let beat = sin(t * .pi * 2 / 0.8)
+            rig["bodyRig"]?.eulerAngles.z = SCNFloat(beat * 0.11 * envelope)
+            rig["bodyRig"]?.eulerAngles.y = SCNFloat(sin(t * .pi / 0.8) * 0.22 * envelope)
+            rig["headRig"]?.eulerAngles.z = SCNFloat(-beat * 0.15 * envelope)
+            rig["headRig"]?.eulerAngles.x = SCNFloat(-abs(beat) * 0.07 * envelope)
+            rig["wing.right"]?.eulerAngles.z += SCNFloat((0.8 + max(0, beat) * 0.9) * envelope)
+            rig["wing.left"]?.eulerAngles.z -= SCNFloat((0.8 + max(0, -beat) * 0.9) * envelope)
+            rig["foot.left"]?.position.y += SCNFloat(max(0, beat) * 0.08 * envelope)
+            rig["foot.right"]?.position.y += SCNFloat(max(0, -beat) * 0.08 * envelope)
+        case .comfort:
+            // Wings forward in a hug, one patting, head tilted kindly; two hearts rise.
+            rig["wing.left"]?.eulerAngles.x = SCNFloat(-0.95 * envelope)
+            rig["wing.right"]?.eulerAngles.x = SCNFloat((-0.95 + sin(t * 6.5) * 0.18) * envelope)
+            rig["headRig"]?.eulerAngles.z = SCNFloat(0.16 * envelope)
+            rig["headRig"]?.eulerAngles.x = SCNFloat((0.08 + sin(t * 2.2) * 0.05) * envelope)
+            for (i, heart) in hearts.enumerated() {
+                let p = (t / 1.6 + Double(i) * 0.5).truncatingRemainder(dividingBy: 1)
+                heart.isHidden = envelope < 0.3
+                // Clear of the head (radius ~0.76) so they read as hearts, not a hair clip.
+                heart.position = SCNVector3(SCNFloat(i == 0 ? -1.05 : 1.05), SCNFloat(2.0 + p * 0.7), 0.2)
+                let size = SCNFloat(1.0 + 0.35 * sin(p * .pi))
+                heart.scale = SCNVector3(size, size, size * 0.75)
+                heart.opacity = CGFloat(sin(p * .pi) * envelope)
+            }
+        case .nap:
+            // Settles down on the floor, eyes closed, head slowly nodding.
+            let p = min(smooth(t / 1.0), smooth((duration - t) / 1.0))
+            rig["foot.left"]?.eulerAngles.x = SCNFloat(-0.7 * p)
+            rig["foot.right"]?.eulerAngles.x = SCNFloat(-0.7 * p)
+            rig["foot.left"]?.position.z += SCNFloat(0.14 * p)
+            rig["foot.right"]?.position.z += SCNFloat(0.14 * p)
+            rig["bodyRig"]?.scale.y *= SCNFloat(1 - 0.15 * p)
+            rig["bodyRig"]?.position.y -= SCNFloat(0.06 * p)
+            rig["headRig"]?.position.y -= SCNFloat(0.15 * p)
+            rig["headRig"]?.eulerAngles.x = SCNFloat((0.1 + max(0, sin(t * 1.1)) * 0.12) * p)
+            if t > 1.5, t < duration - 1.2 { rig["eyes"]?.scale.y *= 0.15 }
+        default:
+            break
         }
     }
 
@@ -455,7 +644,7 @@ final class PiyakBehavior {
         rig["eyes"]?.scale.y *= SCNFloat(1 - 0.94 * closed)
     }
     private func heading(from: PiyakRoomPoint, to: PiyakRoomPoint) -> Double { atan2(to.x - from.x, to.z - from.z) }
-    private static func smooth(_ x: Double) -> Double { let v = min(1, max(0, x)); return v * v * (3 - 2 * v) }
+    static func smooth(_ x: Double) -> Double { let v = min(1, max(0, x)); return v * v * (3 - 2 * v) }
     private static func angleDifference(_ from: Double, _ to: Double) -> Double { atan2(sin(to - from), cos(to - from)) }
 
     private static func makeBook() -> SCNNode {
@@ -471,6 +660,17 @@ final class PiyakBehavior {
             if side > 0 { half.name = "book.page" }
             root.addChildNode(half)
         }
+        return root
+    }
+    /// A small rounded heart from two spheres and a cone, facing +z.
+    static func makeHeart() -> SCNNode {
+        let root = SCNNode()
+        for side: SCNFloat in [-1, 1] {
+            let lobe = sphere(0.085, 0xF27C9B); lobe.position = SCNVector3(side * 0.062, 0.035, 0); root.addChildNode(lobe)
+        }
+        let tip = node(SCNCone(topRadius: 0, bottomRadius: 0.128, height: 0.17), 0xF27C9B)
+        tip.eulerAngles.x = .pi; tip.position.y = -0.07; tip.scale.z = 0.62; root.addChildNode(tip)
+        root.scale = SCNVector3(1, 1, 0.75)
         return root
     }
     private static func makeWateringCan() -> SCNNode {

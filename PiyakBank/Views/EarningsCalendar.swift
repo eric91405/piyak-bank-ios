@@ -24,29 +24,33 @@ struct EarningsCalendar: View {
             }
         }
         .padding(16)
-        .background(PB.C.surface, in: RoundedRectangle(cornerRadius: PB.R.xl))
-        .shadow(color: PB.C.textBrown.opacity(0.06), radius: 12, y: 4)
+        .sticker(PB.C.surface, radius: 22, depth: 4)
     }
 
     // MARK: 월 헤더 + 이동
 
     private var monthHeader: some View {
         HStack {
-            Button { moveMonth(-1) } label: {
-                Image(systemName: "chevron.left")
-                    .foregroundStyle(PB.C.secondary).frame(width: 44, height: 44)
-            }.accessibilityLabel("이전 달")
+            Button { moveMonth(-1) } label: { monthArrow("chevron.left") }
+                .buttonStyle(.plain).accessibilityLabel("이전 달")
             Spacer()
             Text(displayedMonth, format: .dateTime.year().month()
                 .locale(Locale(identifier: "ko_KR")))
-                .font(PB.F.body(16)).bold()
+                .font(PB.F.display(19, relativeTo: .headline))
                 .foregroundStyle(PB.C.textBrown)
             Spacer()
-            Button { moveMonth(1) } label: {
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(PB.C.secondary).frame(width: 44, height: 44)
-            }.accessibilityLabel("다음 달")
+            Button { moveMonth(1) } label: { monthArrow("chevron.right") }
+                .buttonStyle(.plain).accessibilityLabel("다음 달")
         }
+    }
+
+    /// A small round sticker inside a 44pt tap area.
+    private func monthArrow(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.subheadline.bold())
+            .foregroundStyle(PB.C.textBrown)
+            .frame(width: 34, height: 34)
+            .sticker(PB.C.surface, radius: 17, depth: 2, line: 2)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
     }
 
     private func moveMonth(_ delta: Int) {
@@ -58,7 +62,7 @@ struct EarningsCalendar: View {
     private var weekdayRow: some View {
         HStack {
             ForEach(weekdays, id: \.self) { d in
-                Text(d).font(PB.F.body(11))
+                Text(d).font(PB.F.display(12, relativeTo: .caption2))
                     .foregroundStyle(PB.C.secondary)
                     .frame(maxWidth: .infinity)
             }
@@ -90,13 +94,12 @@ struct EarningsCalendar: View {
         } label: {
             VStack(spacing: 2) {
                 Text("\(cal.component(.day, from: day))")
-                    .font(PB.F.body(13))
-                    .fontWeight(isToday ? .bold : .regular)
-                    .foregroundStyle(PB.C.textBrown)
+                    .font(PB.F.display(15, relativeTo: .footnote))
+                    .foregroundStyle(isSelected ? PB.C.ink : PB.C.textBrown)
                 if earned > 0 {
                     Text(shortWon(earned))
                         .font(.system(.caption2, design: .rounded, weight: .semibold))
-                        .foregroundStyle(PB.C.accent)
+                        .foregroundStyle(isSelected ? PB.C.ink : PB.C.accent)
                         .lineLimit(1).minimumScaleFactor(0.7)
                 } else {
                     Text(" ").font(.system(size: 8))
@@ -104,11 +107,15 @@ struct EarningsCalendar: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 46)
-            .background(
-                isSelected ? PB.C.brandYellow.opacity(0.45)
-                : (isToday ? PB.C.brandYellow.opacity(0.15) : .clear),
-                in: RoundedRectangle(cornerRadius: 10)
-            )
+            // Selected day: a yellow sticker. Today: a light yellow tint with a thin outline.
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                if isSelected {
+                    shape.fill(PB.C.brandYellow).overlay(shape.strokeBorder(PB.C.line, lineWidth: 2))
+                } else if isToday {
+                    shape.fill(PB.C.brandYellow.opacity(0.18)).overlay(shape.strokeBorder(PB.C.line.opacity(0.5), lineWidth: 1.5))
+                }
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(day.formatted(date: .complete, time: .omitted)), 예상 수익 \(earned.won), 진행 중인 근무 포함")

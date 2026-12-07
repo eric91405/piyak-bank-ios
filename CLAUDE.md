@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-삐약뱅크(PiyakBank) — 근무 시간을 기록하고 병아리의 방을 꾸미는 iOS · watchOS 및 Android · Wear OS 앱. 같은 저장소에 Xcode 프로젝트와 `android/` Gradle 프로젝트가 있으며 무료 출시 준비 중이다. 광고·앱 계정·인앱결제·AI 대화 기능은 없다.
+삐약뱅크(PiyakBank) — 근무 시간을 기록하고 병아리의 방을 꾸미는 iOS · watchOS 및 Android · Wear OS 앱. 같은 저장소에 Xcode 프로젝트와 `android/` Gradle 프로젝트가 있으며 무료 출시 준비 중이다. 광고·앱 계정·인앱결제·AI 대화 기능은 없다. 홈의 ‘말 걸기’(iOS 27 이상·Apple Intelligence 한국어 지원 기기만)는 기기 안 모델로 행동 하나만 고르고, 삐약이 대사는 `PiyakTalk`에 적힌 문장만 쓴다.
 
 ## 빌드와 검증
 
@@ -30,10 +30,13 @@ Compose·설정 경쟁·CSV·알림 예외 테스트는 별도 `.uitest` 패키�
 
 2026-09-25 [PR #5](https://github.com/eric91405/piyak-bank-ios/pull/5)의 Android 자동 검사 **134개(JVM 83 + 휴대폰 API 36 46 + Wear API 30 5)**와 Swift 115개가 통과했다. 최소 API 26 원격 실행은 ATF를 제외한 45개 통과다. 81종·방 9조합·의상 9조합 GLES, 최종 R8·Lint·정렬, TalkBack 주요 조작·최대 글꼴/표시 크기·실제 OS 분할 화면·알림 거부/재허용·CSV 수동 QA를 확인했다. 스위치 접근은 가상 키가 등록되지 않아 환경 차단으로 남긴다. [검증 기록](android/docs/VALIDATION.md)의 증거·제약을 따른다. 개인 Google Play 계정 보유는 확인됐으나 Console 조건·소유자 서명·Play 설치·물리 휴대폰–시계 연결 등은 미완료다. Android 결과를 iOS 또는 실기기 완료 상태로 대체하지 않는다.
 
-모델(`PiyakScene.swift`)을 수정하면 iOS 미리보기 이미지를 반드시 재생성해야 한다. 생성기와 원본의 SHA-256 지문을 CI가 대조하므로 그러지 않으면 검사에 실패한다.
+모델(`PiyakScene.swift`)이나 바깥 장소 소품(`PiyakOutdoorDecor.swift`, 부품은 `PiyakOutdoorScene.swift`·`PiyakOutdoorPaint.swift`)을 수정하면 iOS 미리보기 이미지를 반드시 재생성해야 한다. 생성기와 원본의 SHA-256 지문을 CI가 대조하므로 그러지 않으면 검사에 실패한다.
 
 ```sh
-xcrun swiftc PiyakBank/Views/PiyakScene.swift scripts/GenerateAssets.swift -o /tmp/piyak-assets
+xcrun swiftc PiyakBank/Views/PiyakScene.swift PiyakBank/Views/PiyakOutdoorPaint.swift \
+  PiyakBank/Views/PiyakOutdoorMeshes.swift PiyakBank/Views/PiyakOutdoorScene.swift \
+  PiyakBank/Views/PiyakOutdoorPlaces.swift PiyakBank/Views/PiyakOutdoorDecor.swift \
+  scripts/GenerateAssets.swift -o /tmp/piyak-assets
 /tmp/piyak-assets "$PWD"
 ```
 

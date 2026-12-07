@@ -88,7 +88,7 @@ final class SessionController: ObservableObject {
         self.bootSessionID = bootSessionID
         self.beforeReset = beforeReset
         let wage = defaults.integer(forKey: "hourly_wage")
-        self.preferredWage = (1...EarningsCalculator.maximumWage).contains(wage) ? wage : 10_000
+        self.preferredWage = (1...EarningsCalculator.maximumWage).contains(wage) ? wage : EarningsCalculator.defaultWage(at: now())
         self.interval = ReminderInterval(rawValue: defaults.integer(forKey: "reminder_interval")) ?? .m60
         self.notificationsEnabled = defaults.bool(forKey: "reminders_enabled")
     }

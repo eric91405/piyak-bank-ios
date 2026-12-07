@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import UserNotifications
 import UniformTypeIdentifiers
+import AppIntents
 
 struct SettingsView: View {
     @Query private var transactions: [PointTransaction]
@@ -12,41 +13,54 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
+                    // The profile as a yellow sticker card on the page, outside the grouped rows.
                     HStack(spacing: 16) {
                         Image("AppMascot").resizable().scaledToFit()
                             .frame(width: 60, height: 60).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("나와 삐약이").font(.title3.bold())
+                            Text("나와 삐약이").font(PB.F.display(22, relativeTo: .title3))
                             Text("Lv. \(max(1, total / RewardPolicy.pointsPerLevel + 1)) · 완료한 근무 \(records.filter { !$0.isActive }.count)회")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption.weight(.medium))
                         }
-                    }.padding(.vertical, 4)
+                    }
+                    .foregroundStyle(PB.C.ink)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .sticker(PB.C.brandYellow, radius: 22, depth: 4)
+                    .padding(.trailing, 4).padding(.bottom, 4)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                 }
-                Section("나의 설정") {
+                Section {
                     NavigationLink { WorkSettingsView() } label: {
-                        SettingsMenuLabel("근무 설정", detail: "시급 · 알림", symbol: "clock")
+                        SettingsMenuLabel("근무 설정", detail: "시급 · 알림 · 잠금화면", symbol: "clock", color: PB.C.brandYellow)
+                    }
+                    NavigationLink { PaySettingsView() } label: {
+                        SettingsMenuLabel("급여 계산", detail: "주휴수당 · 월급날 · 목표", symbol: "wonsign.circle", color: PB.C.peach)
                     }
                     NavigationLink { RewardGuideView() } label: {
-                        SettingsMenuLabel("꾸미기 보상", detail: "적립 기준 · 레벨", symbol: "sparkles")
+                        SettingsMenuLabel("꾸미기 보상", detail: "적립 기준 · 레벨", symbol: "sparkles", color: PB.C.mint)
                     }
                     NavigationLink { DataManagementView() } label: {
-                        SettingsMenuLabel("내 데이터", detail: "내보내기 · 초기화", symbol: "tray")
+                        SettingsMenuLabel("내 데이터", detail: "내보내기 · 초기화", symbol: "tray", color: PB.C.lilac)
                     }
-                }
-                Section("도움말 및 정보") {
+                } header: { StickerHeader("나의 설정") }
+                .stickerRows()
+                Section {
                     NavigationLink { HelpView() } label: {
-                        SettingsMenuLabel("이용 안내", detail: "주요 기능 사용법", symbol: "questionmark.circle")
+                        SettingsMenuLabel("이용 안내", detail: "주요 기능 사용법", symbol: "questionmark.circle", color: PB.C.mint)
                     }
                     NavigationLink { SupportView() } label: {
-                        SettingsMenuLabel("문의하기", detail: "지원 연락처 · 앱 정보", symbol: "envelope")
+                        SettingsMenuLabel("문의하기", detail: "지원 연락처 · 앱 정보", symbol: "envelope", color: PB.C.brandYellow)
                     }
                     NavigationLink { PrivacyView() } label: {
-                        SettingsMenuLabel("개인정보 처리방침", detail: "정보 보관 · 삭제", symbol: "hand.raised")
+                        SettingsMenuLabel("개인정보 처리방침", detail: "정보 보관 · 삭제", symbol: "hand.raised", color: PB.C.lilac)
                     }
-                }
+                } header: { StickerHeader("도움말 및 정보") }
+                .stickerRows()
             }
             .navigationTitle("설정").navigationBarTitleDisplayMode(.inline)
-            .scrollContentBackground(.hidden).background(PB.C.bg)
+            .stickerFormBackground()
         }
     }
 }
@@ -55,22 +69,25 @@ private struct SettingsMenuLabel: View {
     let title: String
     let detail: String
     let symbol: String
+    let color: Color
 
-    init(_ title: String, detail: String, symbol: String) {
+    init(_ title: String, detail: String, symbol: String, color: Color) {
         self.title = title
         self.detail = detail
         self.symbol = symbol
+        self.color = color
     }
 
     var body: some View {
         HStack(spacing: 14) {
+            // A small outlined sticker icon on a bright fill.
             Image(systemName: symbol).font(.body.weight(.semibold))
-                .foregroundStyle(PB.C.accent)
+                .foregroundStyle(PB.C.ink)
                 .frame(width: 34, height: 34)
-                .background(PB.C.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                .sticker(color, radius: 10, depth: 0, line: 2)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).foregroundStyle(.primary)
+                Text(title).font(PB.F.display(17, relativeTo: .body)).foregroundStyle(PB.C.textBrown)
                 Text(detail).font(.caption).foregroundStyle(.secondary)
             }
         }.padding(.vertical, 4)
@@ -82,16 +99,19 @@ private struct WorkSettingsView: View {
     @Environment(\.scenePhase) private var phase
     @State private var showWage = false
     @State private var notificationStatus = "확인 중"
+    @State private var liveActivityEnabled = WorkActivityManager.shared.isEnabled
+    @State private var liveActivitySystemAllowed = true
 
     var body: some View {
         Form {
-            Section("근무") {
+            Section {
                 Button { showWage = true } label: {
                     LabeledContent("기본 시급", value: session.preferredWage.won)
                 }.disabled(session.current != nil)
                 Text("진행 중인 근무의 시급은 바뀌지 않아요. 종료 후 기록에서 수정할 수 있어요.")
                     .font(.caption).foregroundStyle(.secondary)
-            }
+            } header: { StickerHeader("근무") }
+            .stickerRows()
             Section {
                 Toggle("근무 중 알림", isOn: Binding(get: { session.notificationsEnabled }, set: { enabled in
                     Task {
@@ -107,16 +127,34 @@ private struct WorkSettingsView: View {
                 }.disabled(!session.notificationsEnabled)
                 LabeledContent("시스템 권한", value: notificationStatus)
                 Link("시스템 알림 설정 열기", destination: URL(string: UIApplication.openSettingsURLString)!)
-            } header: { Text("알림") } footer: {
+            } header: { StickerHeader("알림") } footer: {
                 Text("근무 중 최대 24시간 앞까지 예약해요. 집중 모드와 시스템 설정에 따라 늦게 도착할 수 있어요.")
-            }
+            }.stickerRows()
+            Section {
+                Toggle("잠금화면에 근무 표시", isOn: Binding(get: { liveActivityEnabled }, set: { value in
+                    liveActivityEnabled = value
+                    WorkActivityManager.shared.isEnabled = value
+                    WorkActivityManager.shared.sync(session.snapshot)
+                }))
+                if !liveActivitySystemAllowed {
+                    Text("시스템 설정에서 삐약뱅크의 ‘실시간 현황’이 꺼져 있어요.").font(.caption).foregroundStyle(.secondary)
+                }
+            } header: { StickerHeader("잠금화면 · 다이나믹 아일랜드") } footer: {
+                Text("근무 중에는 휴식을 뺀 근무 시간과 시급, 잠깐 쉬기·근무 마치기 버튼을 보여 줘요. 근무 마치기는 잠금을 해제해야 실행돼요.")
+            }.stickerRows()
+            Section {
+                ShortcutsLink()
+            } header: { StickerHeader("Siri와 단축어") } footer: {
+                Text("‘삐약뱅크 출근’, ‘삐약뱅크 잠깐 쉬기’, ‘삐약뱅크 퇴근’처럼 말하거나 단축어·제어 센터에 넣어 앱을 열지 않고 기록해요. 시작할 때는 기본 시급을 써요.")
+            }.stickerRows()
         }
         .navigationTitle("근무 설정").navigationBarTitleDisplayMode(.inline)
-        .scrollContentBackground(.hidden).background(PB.C.bg)
+        .stickerFormBackground()
         .task { await refreshPermission() }
         .onChange(of: phase) { _, value in
             if value == .active { Task { await refreshPermission() } }
         }
+        .onAppear { liveActivitySystemAllowed = WorkActivityManager.shared.systemAllowsActivities }
         .sheet(isPresented: $showWage) {
             NavigationStack {
                 WagePreferenceView(wage: session.preferredWage) { value in
@@ -140,7 +178,7 @@ private struct RewardGuideView: View {
 
     var body: some View {
         Form {
-            Section("꾸미기 보상") {
+            Section {
                 LabeledContent("타이머 근무", value: "10분에 100P")
                 LabeledContent("하루 적립 한도", value: RewardPolicy.pointsPerDay.points)
                 LabeledContent("하루 기준", value: "한국 시간 00시")
@@ -152,15 +190,17 @@ private struct RewardGuideView: View {
                     Text("이전 포인트는 새 아이템 가격에 맞춰 20분의 1로 전환했어요. 전환 포인트는 최대 4,800P이며 레벨에는 반영되지 않아요. 근무 기록과 보유 아이템은 유지돼요.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-            }
-            Section("삐약이의 성장") {
+            } header: { StickerHeader("꾸미기 보상") }
+            .stickerRows()
+            Section {
                 Text("누적 타이머 보상 4,800P마다 한 레벨씩 자라요. 포인트를 사용해도 레벨은 줄지 않아요.")
                 Text("포인트는 방 꾸미기용이며 현금 가치나 송금·인출 기능이 없어요.")
                     .font(.footnote).foregroundStyle(.secondary)
-            }
+            } header: { StickerHeader("삐약이의 성장") }
+            .stickerRows()
         }
         .navigationTitle("꾸미기 보상").navigationBarTitleDisplayMode(.inline)
-        .scrollContentBackground(.hidden).background(PB.C.bg)
+        .stickerFormBackground()
     }
 }
 
@@ -175,7 +215,7 @@ private struct DataManagementView: View {
 
     var body: some View {
         Form {
-            Section("내보내기") {
+            Section {
                 Button("근무 기록 CSV 내보내기", systemImage: "square.and.arrow.up") {
                     session.perform {
                         exportName = "PiyakBank-work-records"
@@ -188,15 +228,16 @@ private struct DataManagementView: View {
                     document = CSVDocument(text: DataExport.ledger(transactions))
                     showExport = true
                 }
-            }
+            } header: { StickerHeader("내보내기") }
+            .stickerRows()
             Section {
                 Button("모든 기록 초기화", systemImage: "trash", role: .destructive) { confirmReset = true }
-            } header: { Text("초기화") } footer: {
+            } header: { StickerHeader("초기화") } footer: {
                 Text("근무 기록, 포인트와 보유 아이템을 모두 삭제해요. CSV는 열람·보관용이며 앱으로 다시 가져올 수 없어요.")
-            }
+            }.stickerRows()
         }
         .navigationTitle("내 데이터").navigationBarTitleDisplayMode(.inline)
-        .scrollContentBackground(.hidden).background(PB.C.bg)
+        .stickerFormBackground()
         .confirmationDialog("모든 근무와 포인트를 지울까요?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("모든 데이터 삭제", role: .destructive) { session.perform { try session.resetAll() } }
         } message: {
@@ -215,11 +256,15 @@ private struct WagePreferenceView: View {
     init(wage: Int, save: @escaping (Int) -> Void) { _text = State(initialValue: String(wage)); self.save = save }
     var body: some View {
         Form {
-            TextField("시급 (원)", text: $text).keyboardType(.numberPad)
-            Text("1~1,000,000원 · 다음 근무의 예상 수익에 적용돼요. 꾸미기 포인트에는 영향을 주지 않아요.").font(.footnote).foregroundStyle(.secondary)
-            Button("저장") { if let wage = Int(text) { save(wage) } }
-                .disabled(!(1...EarningsCalculator.maximumWage).contains(Int(text) ?? 0))
-        }.navigationTitle("기본 시급").navigationBarTitleDisplayMode(.inline)
+            Group {
+                TextField("시급 (원)", text: $text).keyboardType(.numberPad)
+                Text("1~1,000,000원 · 다음 근무의 예상 수익에 적용돼요. 꾸미기 포인트에는 영향을 주지 않아요.").font(.footnote).foregroundStyle(.secondary)
+                Button("저장") { if let wage = Int(text) { save(wage) } }
+                    .disabled(!(1...EarningsCalculator.maximumWage).contains(Int(text) ?? 0))
+            }.stickerRows()
+        }.stickerFormBackground()
+            .numberPadDismissal()
+            .navigationTitle("기본 시급").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } } }
     }
 }

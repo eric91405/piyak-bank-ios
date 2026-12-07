@@ -152,7 +152,10 @@ xcodebuild -project PiyakBank.xcodeproj -scheme PiyakBank \
 이미지 재생성:
 
 ```sh
-xcrun swiftc PiyakBank/Views/PiyakScene.swift scripts/GenerateAssets.swift -o /tmp/piyak-assets
+xcrun swiftc PiyakBank/Views/PiyakScene.swift PiyakBank/Views/PiyakOutdoorPaint.swift \
+  PiyakBank/Views/PiyakOutdoorMeshes.swift PiyakBank/Views/PiyakOutdoorScene.swift \
+  PiyakBank/Views/PiyakOutdoorPlaces.swift PiyakBank/Views/PiyakOutdoorDecor.swift \
+  scripts/GenerateAssets.swift -o /tmp/piyak-assets
 /tmp/piyak-assets "$PWD"
 ```
 

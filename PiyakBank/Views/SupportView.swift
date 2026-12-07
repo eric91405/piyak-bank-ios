@@ -26,17 +26,18 @@ struct SupportView: View {
                 Text(AppConfig.supportEmail)
                     .font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
                 Link("지원 페이지", destination: AppConfig.supportURL)
-            } header: { Text("도움이 필요하신가요?") } footer: {
+            } header: { StickerHeader("도움이 필요하신가요?") } footer: {
                 Text("문의할 때 앱 버전과 불편했던 상황을 알려주시면 도움이 돼요. 시급이나 근무 기록을 첨부하지 않아도 돼요.")
-            }
-            Section("앱 정보") {
+            }.stickerRows()
+            Section {
                 LabeledContent("앱", value: "삐약뱅크")
                 LabeledContent("버전", value: version)
                 LabeledContent("운영자", value: AppConfig.operatorName)
-            }
+            } header: { StickerHeader("앱 정보") }
+            .stickerRows()
         }
         .navigationTitle("문의하기").navigationBarTitleDisplayMode(.inline)
-        .scrollContentBackground(.hidden).background(PB.C.bg)
+        .stickerFormBackground()
         .alert("메일 앱을 열 수 없어요", isPresented: $showMailUnavailable) {
             Button("확인", role: .cancel) { }
         } message: {

@@ -84,3 +84,13 @@ private var calendar: Calendar {
                 == EarningsCalculator.total(segments, until: end))
     }
 }
+
+@Test func defaultWageIsTheMinimumWageOfTheYearInKorea() {
+    #expect(EarningsCalculator.defaultWage(at: utc("2026-12-07T03:00:00Z")) == 10_320)
+    // 2027-01-01 00:00 KST is still 2026 in UTC.
+    #expect(EarningsCalculator.defaultWage(at: utc("2026-12-31T14:59:59Z")) == 10_320)
+    #expect(EarningsCalculator.defaultWage(at: utc("2026-12-31T15:00:00Z")) == 10_700)
+    // Outside the table: the nearest listed year.
+    #expect(EarningsCalculator.defaultWage(at: utc("2031-06-01T00:00:00Z")) == 10_700)
+    #expect(EarningsCalculator.defaultWage(at: utc("2020-06-01T00:00:00Z")) == 10_030)
+}

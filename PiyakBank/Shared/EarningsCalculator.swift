@@ -12,6 +12,21 @@ struct WageSegment: Codable, Hashable, Sendable {
 
 enum EarningsCalculator {
     static let maximumWage = 1_000_000
+
+    /// Korea's minimum hourly wage by the year it applies, as published by the Ministry of
+    /// Employment and Labor. Add the next year once it is announced (usually in August).
+    static let minimumWages: [Int: Int] = [2025: 10_030, 2026: 10_320, 2027: 10_700]
+
+    /// The hourly wage used until the user sets their own: that year's minimum wage. The year
+    /// is the one in Korea, where the minimum wage applies. Years past the table use its last year.
+    static func defaultWage(at date: Date = .now) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Seoul") ?? calendar.timeZone
+        let year = calendar.component(.year, from: date)
+        let years = minimumWages.keys.sorted()
+        guard let applicable = years.last(where: { $0 <= year }) ?? years.first else { return 10_320 }
+        return minimumWages[applicable] ?? 10_320
+    }
     static let maximumSessionDuration: TimeInterval = 7 * 24 * 60 * 60
 
     struct DayAmount: Equatable, Sendable {
