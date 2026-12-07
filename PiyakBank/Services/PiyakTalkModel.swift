@@ -93,9 +93,16 @@ private enum PiyakTalkEngine {
         return await withTaskGroup(of: PiyakTalkAction?.self) { group in
             group.addTask {
                 let session = LanguageModelSession(instructions: instructions)
+                // The iOS 27 SDK (Swift 6.4) renamed `sampling:` to `samplingMode:`; CI still
+                // builds with the iOS 26 SDK, which only has the old label.
+                #if compiler(>=6.4)
+                let options = GenerationOptions(samplingMode: .greedy)
+                #else
+                let options = GenerationOptions(sampling: .greedy)
+                #endif
                 do {
                     let response = try await session.respond(to: prompt, generating: PiyakTalkChoice.self,
-                                                             options: GenerationOptions(samplingMode: .greedy))
+                                                             options: options)
                     debugNote("chose \(response.content.action.rawValue)")
                     return PiyakTalkAction(rawValue: response.content.action.rawValue)
                 } catch {
