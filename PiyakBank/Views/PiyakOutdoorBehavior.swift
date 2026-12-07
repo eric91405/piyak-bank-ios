@@ -10,10 +10,18 @@ protocol PiyakLife: AnyObject {
     /// A spoken request (말 걸기). `false` while another reaction is still playing
     /// or the scene is paused; the caller then only shows the line.
     @discardableResult func respond(to action: PiyakTalkAction, saying line: String) -> Bool
+    /// A snack bought at the street stall, eaten where the chick stands. `false` while
+    /// the scene is paused; the caller then only shows the snack's line.
+    @discardableResult func eat(_ snack: Snack) -> Bool
     func stop()
     #if DEBUG
     func debugSnapshot() -> PiyakBehavior.DebugSnapshot
     #endif
+}
+
+extension PiyakLife {
+    /// The stall is on the street only; the room has nothing to eat.
+    @discardableResult func eat(_ snack: Snack) -> Bool { false }
 }
 
 extension PiyakBehavior: PiyakLife {
@@ -56,6 +64,11 @@ final class PiyakOutdoorBehavior: PiyakLife {
     private let wateringCan: SCNNode
     private let drops: [SCNNode]
     private let hearts: [SCNNode]
+    /// Holds the snack being eaten; its model is swapped for each purchase.
+    private let snackHolder = SCNNode()
+    private let crumbs: [SCNNode]
+    private let steam: [SCNNode]
+    private var snackSteams = false
     private let stateLock = NSRecursiveLock()
     private var working: Bool?
     private var generation: UInt64 = 0
@@ -81,7 +94,16 @@ final class PiyakOutdoorBehavior: PiyakLife {
         }
         drops.forEach(chick.addChildNode)
         hearts = (0..<2).map { _ in PiyakBehavior.makeHeart() }
-        hearts.forEach { $0.isHidden = true; chick.addChildNode($0) }
+        crumbs = (0..<9).map { _ in Self.sphere(0.03, 0xE0A04E) }
+        steam = (0..<3).map { _ in
+            let puff = Self.sphere(0.06, 0xFFFFFF)
+            puff.geometry?.firstMaterial?.lightingModel = .constant
+            return puff
+        }
+        for prop in hearts + crumbs + steam + [snackHolder] {
+            prop.isHidden = true
+            stage.chick.addChildNode(prop)
+        }
     }
 
     var currentActivity: String {
@@ -128,6 +150,116 @@ final class PiyakOutdoorBehavior: PiyakLife {
         case .comfort: (.comfort, 4.2)
         }
         return play(pose, saying: line, duration: duration)
+    }
+
+    /// Bites at these moments of the eating pose; the snack loses a piece at each.
+    private static let bites: [Double] = [1.0, 1.85, 2.7]
+    private static let eatDuration: TimeInterval = 5.2
+
+    /// A bought snack is eaten at once, even over a greeting still playing: it was paid
+    /// for, and the walk resumes from where it ends, as after any reaction.
+    @discardableResult
+    func eat(_ snack: Snack) -> Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        guard let working, !scene.isPaused, !scene.rootNode.isPaused,
+              scene.rootNode.action(forKey: "piyak.life") != nil else { return false }
+        generation &+= 1
+        let token = generation
+        scene.rootNode.removeAction(forKey: "piyak.life")
+        neutral()
+        activeSpot = nil
+        isReacting = true
+        snackHolder.childNodes.forEach { $0.removeFromParentNode() }
+        snackHolder.addChildNode(PiyakSnackModel.make(snack.id))
+        let look = PiyakSnackModel.look(snack.id)
+        crumbs.forEach { $0.geometry?.firstMaterial?.diffuse.contents = Self.uiColor(look.crumb) }
+        snackSteams = look.steams
+        let here = point
+        let towardCamera = Float(atan2(Double(stage.camera.node.simdWorldPosition.x - here.x),
+                                       Double(stage.camera.node.simdWorldPosition.z - here.y)))
+        let duration = Self.eatDuration
+        var actions: [SCNAction] = [
+            turn(toward: towardCamera, token: token),
+            announcement(snack.line, token: token),
+            pose(duration: duration, token: token) { behavior, t in behavior.performEat(t, duration: duration) },
+            event(token: token) { behavior in
+                behavior.neutral()
+                behavior.moveChick(to: here)
+            },
+            .wait(duration: 0.6),
+            event(token: token) { $0.isReacting = false },
+        ]
+        actions += routine(from: here, working: working, token: token)
+        scene.rootNode.runAction(.sequence(actions), forKey: "piyak.life")
+        return true
+    }
+
+    /// Holds the snack up in both wings, takes three bites with crumbs flying, then a
+    /// happy wiggle with squinting eyes and hearts. Call with the state lock held.
+    private func performEat(_ t: Double, duration: Double) {
+        neutral()
+        blink(t)
+        let lastBite = Self.bites[Self.bites.count - 1]
+        let envelope = min(Self.smooth(t / 0.5), Self.smooth((duration - t) / 0.5))
+        // Wings come up to hold the snack and go down once it is gone.
+        let holding = min(Self.smooth(t / 0.4), Self.smooth((lastBite + 0.5 - t) / 0.4))
+        rig["wing.left"]?.eulerAngles.x = SCNFloat(-1.05 * holding)
+        rig["wing.right"]?.eulerAngles.x = SCNFloat(-1.05 * holding)
+        // A quick nod down to the snack for each bite, then back up to chew.
+        var nod = 0.0
+        var eaten = 0
+        for bite in Self.bites {
+            let d = t - bite
+            if d >= 0 { eaten += 1 }
+            if d > -0.16, d < 0.32 { nod = max(nod, d < 0 ? Self.smooth((d + 0.16) / 0.16) : 1 - Self.smooth(d / 0.32)) }
+        }
+        let chewing = t > Self.bites[0] && t < lastBite + 0.6 ? sin(t * 22) * 0.025 : 0
+        rig["headRig"]?.eulerAngles.x = SCNFloat(0.07 * holding + 0.22 * nod + chewing)
+        // The snack pops into the wings, then gets smaller at every bite.
+        let appear = Self.smooth((t - 0.1) / 0.35)
+        let pop = appear * (1 + 0.3 * sin(appear * .pi))
+        let left = [1.0, 0.72, 0.45, 0][min(eaten, 3)]
+        snackHolder.isHidden = appear < 0.02 || left == 0
+        let size = SCNFloat(pop * left * 1.6)
+        snackHolder.scale = SCNVector3(size, size, size)
+        snackHolder.position = SCNVector3(0, SCNFloat(1.04 + 0.06 * nod), 1.02)
+        // Crumbs: three from each bite, thrown out and falling.
+        for (i, crumb) in crumbs.enumerated() {
+            let d = t - Self.bites[i % Self.bites.count]
+            guard d >= 0, d < 0.7 else { crumb.isHidden = true; continue }
+            let spread = Double(i / Self.bites.count) - 1
+            crumb.isHidden = false
+            crumb.position = SCNVector3(SCNFloat(spread * 0.32 * d + 0.03 * spread), SCNFloat(1.18 + 0.5 * d - 2.6 * d * d),
+                                        SCNFloat(1.05 + 0.25 * d))
+            crumb.opacity = CGFloat(1 - d / 0.7)
+        }
+        // Hot snacks steam while they are held.
+        for (i, puff) in steam.enumerated() {
+            let phase = (t * 0.8 + Double(i) / Double(steam.count)).truncatingRemainder(dividingBy: 1)
+            puff.isHidden = !snackSteams || t < 0.35 || t > lastBite
+            puff.position = SCNVector3(SCNFloat(sin(phase * 5 + Double(i)) * 0.05), SCNFloat(1.25 + phase * 0.45), 1.0)
+            let grow = SCNFloat(0.6 + phase * 0.9)
+            puff.scale = SCNVector3(grow, grow, grow)
+            puff.opacity = CGFloat(sin(phase * .pi) * 0.55 * holding)
+        }
+        // Afterwards: a happy wiggle with squinting eyes, wings flapping, and hearts.
+        let happy = Self.smooth((t - lastBite - 0.45) / 0.4) * envelope
+        guard happy > 0 else { return }
+        rig["bodyRig"]?.eulerAngles.z = SCNFloat(sin(t * 9) * 0.06 * happy)
+        rig["headRig"]?.eulerAngles.z = SCNFloat(sin(t * 9 + 0.6) * 0.1 * happy)
+        rig["eyes"]?.scale.y *= SCNFloat(1 - 0.7 * happy)
+        let flap = (0.55 + sin(t * 14) * 0.25) * happy
+        rig["wing.right"]?.eulerAngles.z += SCNFloat(flap)
+        rig["wing.left"]?.eulerAngles.z -= SCNFloat(flap)
+        let start = lastBite + 0.45
+        for (i, heart) in hearts.enumerated() {
+            let p = min(1, max(0, (t - start - Double(i) * 0.3) / 1.4))
+            heart.isHidden = p <= 0 || p >= 1
+            heart.position = SCNVector3(SCNFloat(i == 0 ? -1.0 : 1.0), SCNFloat(1.9 + p * 0.7), 0.25)
+            let grow = SCNFloat(0.9 + 0.35 * sin(p * .pi))
+            heart.scale = SCNVector3(grow, grow, grow * 0.75)
+            heart.opacity = CGFloat(sin(p * .pi) * envelope)
+        }
     }
 
     /// One reaction at a time, then back to the walk from where it ended.
@@ -269,6 +401,9 @@ final class PiyakOutdoorBehavior: PiyakLife {
         book.isHidden = true; wateringCan.isHidden = true
         drops.forEach { $0.isHidden = true }
         hearts.forEach { $0.isHidden = true }
+        snackHolder.isHidden = true
+        crumbs.forEach { $0.isHidden = true }
+        steam.forEach { $0.isHidden = true }
     }
 
     private func perform(_ spot: PiyakOutdoorSpot, elapsed t: Double) {
@@ -405,10 +540,13 @@ final class PiyakOutdoorBehavior: PiyakLife {
     private static func sphere(_ radius: CGFloat, _ tint: UInt) -> SCNNode {
         let geometry = SCNSphere(radius: radius); geometry.segmentCount = 16; return node(geometry, tint)
     }
+    private static func uiColor(_ tint: UInt) -> UIColor {
+        UIColor(red: CGFloat((tint >> 16) & 255) / 255, green: CGFloat((tint >> 8) & 255) / 255,
+                blue: CGFloat(tint & 255) / 255, alpha: 1)
+    }
     private static func node(_ geometry: SCNGeometry, _ tint: UInt) -> SCNNode {
         let material = SCNMaterial()
-        material.diffuse.contents = UIColor(red: CGFloat((tint >> 16) & 255) / 255, green: CGFloat((tint >> 8) & 255) / 255,
-                                            blue: CGFloat(tint & 255) / 255, alpha: 1)
+        material.diffuse.contents = uiColor(tint)
         material.lightingModel = .physicallyBased; material.roughness.contents = 0.75
         geometry.materials = [material]; return SCNNode(geometry: geometry)
     }

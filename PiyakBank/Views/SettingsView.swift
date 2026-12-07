@@ -263,6 +263,7 @@ private struct WagePreferenceView: View {
                     .disabled(!(1...EarningsCalculator.maximumWage).contains(Int(text) ?? 0))
             }.stickerRows()
         }.stickerFormBackground()
+            .numberPadDismissal()
             .navigationTitle("기본 시급").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } } }
     }

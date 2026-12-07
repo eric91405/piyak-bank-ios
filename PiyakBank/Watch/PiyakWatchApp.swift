@@ -51,7 +51,7 @@ struct WatchRootView: View {
             ScrollView {
                 VStack(spacing: 10) {
                     Text("삐약 컨트롤").font(.headline)
-                    Text("시급 \((state.preferredWage ?? 10_000).won)")
+                    Text("시급 \((state.preferredWage ?? EarningsCalculator.defaultWage()).won)")
                         .font(.caption).foregroundStyle(.secondary)
                     if state.isRunning {
                         Button(state.isPaused ? "계속 일하기" : "잠깐 쉬기") {

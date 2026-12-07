@@ -152,3 +152,28 @@ private func shift(_ start: String, hours: Double, wage: Int = 10_000) -> [WageS
     #expect(stats.level == 5)
     #expect(Milestone.level5.isDone(stats))
 }
+
+@Test func newBadgesAreCelebratedOnceAndAgainAfterBeingLost() {
+    var stats = WorkStats()
+    stats.completedShifts = 1
+    stats.catalogItems = 81
+    // The first check after an update only remembers badges already earned.
+    let first = Milestone.newlyEarned(stats, seen: nil)
+    #expect(first.earned.isEmpty)
+    #expect(first.seen == ["firstShift"])
+    // Nothing new: nothing to celebrate.
+    #expect(Milestone.newlyEarned(stats, seen: first.seen).earned.isEmpty)
+    // Two badges in one stop are both celebrated, in definition order.
+    stats.paidSeconds = 10 * 3600
+    stats.earnedPoints = RewardPolicy.pointsPerLevel * 4
+    let second = Milestone.newlyEarned(stats, seen: first.seen)
+    #expect(second.earned == [.hours10, .level5])
+    #expect(second.seen == ["firstShift", "hours10", "level5"])
+    // Deleting records drops a badge from the list, so earning it again is celebrated again.
+    stats.paidSeconds = 2 * 3600
+    let lost = Milestone.newlyEarned(stats, seen: second.seen)
+    #expect(lost.earned.isEmpty)
+    #expect(!lost.seen.contains("hours10"))
+    stats.paidSeconds = 11 * 3600
+    #expect(Milestone.newlyEarned(stats, seen: lost.seen).earned == [.hours10])
+}

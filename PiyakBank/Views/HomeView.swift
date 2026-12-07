@@ -4,6 +4,7 @@ import SwiftData
 struct HomeView: View {
     @EnvironmentObject private var session: SessionController
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var celebrations: CelebrationCenter
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Query private var transactions: [PointTransaction]
@@ -18,11 +19,12 @@ struct HomeView: View {
     @State private var interactionID = 0
     @State private var lastInteractionAt: TimeInterval = -.infinity
     @State private var activity = "반가워! 오늘도 함께해"
-    @AppStorage("room_animations_enabled") private var roomAnimationsEnabled = true
     @AppStorage(PiyakPlace.storageKey) private var placeRaw = PiyakPlace.room.rawValue
     @AppStorage(PiyakPlace.expandedKey) private var expanded = false
     @State private var showPlaces = false
     @State private var showTalk = false
+    @State private var showStall = false
+    @State private var snack: SnackServing?
     #if DEBUG && targetEnvironment(simulator)
     @State private var screenshotCollection = ScreenshotDemo.opensCollection
     #endif
@@ -55,48 +57,55 @@ struct HomeView: View {
         NavigationStack {
             GeometryReader { proxy in
                 ScrollView {
-                    if horizontalSizeClass == .regular {
-                        VStack(spacing: 18) {
-                            header
-                            HStack(alignment: .top, spacing: 22) {
-                                VStack(spacing: 18) {
-                                    scenePanel(height: expanded ? 600 : 420, topInset: 0)
-                                        .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-                                        .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(PB.C.line, lineWidth: 2.5))
-                                    growth
-                                }.frame(maxWidth: .infinity)
-                                VStack(spacing: 18) {
-                                    TimelineView(.periodic(from: .now, by: 1)) { workCard(at: $0.date, compact: false) }
-                                    questCards
-                                    todayPoints
-                                    shopLink
-                                }.frame(maxWidth: 360)
-                            }
-                        }
-                        .padding(.horizontal, 20).padding(.vertical, 16)
-                        .frame(maxWidth: 1080).frame(maxWidth: .infinity)
-                    } else {
-                        VStack(spacing: 0) {
-                            scenePanel(height: panelHeight(proxy), topInset: proxy.safeAreaInsets.top)
-                                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 36, bottomTrailingRadius: 36, style: .continuous))
-                                .overlay { PanelEdge(radius: 36).stroke(PB.C.line, lineWidth: 2.5) }
-                            // The work card is a sticker half on the 3D place, as in the B-3 design.
-                            TimelineView(.periodic(from: .now, by: 1)) { context in
-                                workCard(at: context.date, compact: expanded)
-                            }
-                            .padding(.horizontal, 20).padding(.top, -Self.cardOverlap(expanded))
+                    Group {
+                        if horizontalSizeClass == .regular {
                             VStack(spacing: 18) {
-                                if expanded { glanceChips } else { questCards }
-                                todayPoints
-                                growth
-                                shopLink
+                                header
+                                HStack(alignment: .top, spacing: 22) {
+                                    VStack(spacing: 18) {
+                                        scenePanel(height: expanded ? 600 : 420, topInset: 0)
+                                            .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+                                            .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(PB.C.line, lineWidth: 2.5))
+                                        growth
+                                    }.frame(maxWidth: .infinity)
+                                    VStack(spacing: 18) {
+                                        TimelineView(.periodic(from: .now, by: 1)) { workCard(at: $0.date, compact: false) }
+                                        questCards
+                                        todayPoints
+                                        shopLink
+                                    }.frame(maxWidth: 360)
+                                }
                             }
-                            .padding(.horizontal, 20).padding(.top, expanded ? 12 : 16).padding(.bottom, 16)
+                            .padding(.horizontal, 20).padding(.vertical, 16)
+                            .frame(maxWidth: 1080).frame(maxWidth: .infinity)
+                        } else {
+                            VStack(spacing: 0) {
+                                scenePanel(height: panelHeight(proxy), topInset: proxy.safeAreaInsets.top)
+                                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 36, bottomTrailingRadius: 36, style: .continuous))
+                                    .overlay { PanelEdge(radius: 36).stroke(PB.C.line, lineWidth: 2.5) }
+                                // The work card is a sticker half on the 3D place, as in the B-3 design.
+                                TimelineView(.periodic(from: .now, by: 1)) { context in
+                                    workCard(at: context.date, compact: expanded)
+                                }
+                                .padding(.horizontal, 20).padding(.top, -Self.cardOverlap(expanded))
+                                VStack(spacing: 18) {
+                                    if expanded { glanceChips } else { questCards }
+                                    todayPoints
+                                    growth
+                                    shopLink
+                                }
+                                .padding(.horizontal, 20).padding(.top, expanded ? 12 : 16).padding(.bottom, 16)
+                            }
+                            .frame(maxWidth: 640).frame(maxWidth: .infinity)
                         }
-                        .frame(maxWidth: 640).frame(maxWidth: .infinity)
                     }
+                    // Pulling the top down opened an empty band above the place, like a refresh with nothing to refresh.
+                    .background(ScrollBounceOff())
                 }
                 .ignoresSafeArea(.container, edges: horizontalSizeClass == .regular ? [] : .top)
+                // On the scroll view itself: an inset from outside the NavigationStack moved the
+                // buttons up but did not reach the scroll content, so the last card sat behind them.
+                .safeAreaInset(edge: .bottom, spacing: 0) { controls }
             }
             .background(PB.C.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -110,6 +119,13 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showTalk) {
                 PiyakTalkSheet(onSend: send)
+            }
+            .sheet(isPresented: $showStall) {
+                SnackStallSheet { choice in
+                    let bought = try session.economy.buySnack(choice.id)
+                    // The sheet closes next, and the chick eats as the place comes back into view.
+                    snack = SnackServing(id: (snack?.id ?? 0) &+ 1, snack: bought)
+                }
             }
             // Apple Intelligence or its Korean support can be turned on while the app is open.
             .task { canTalk = PiyakTalkModel.isAvailable }
@@ -138,10 +154,12 @@ struct HomeView: View {
                 Text(reward?.message(at: Date()) ?? "")
             }
             .sensoryFeedback(.success, trigger: reward?.sessionID)
+            // The alert would cover the card: badges from this stop wait until it closes.
+            .onChange(of: reward?.sessionID) { _, id in celebrations.hold("reward", id != nil) }
             .sensoryFeedback(.selection, trigger: interactionID)
             .sensoryFeedback(.selection, trigger: talk?.id)
+            .sensoryFeedback(.success, trigger: snack?.id)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { controls }
     }
 
     /// Weekly-allowance progress and the next badge, side by side (B-3).
@@ -304,7 +322,7 @@ Button { router.tab = .decorate } label: {
         let top = proxy.safeAreaInsets.top
         let full = proxy.size.height + top
         // The side buttons start under the HUD row; all of them must fit above the rounded bottom.
-        let buttons: CGFloat = canTalk ? 5 : 4
+        let buttons: CGFloat = 2 + (canTalk ? 1 : 0) + (place == .street ? 1 : 0)
         // ...and above the work card, which covers the bottom of the panel.
         let controls = top + 70 + buttons * 44 + (buttons - 1) * 10 + 16 + Self.cardOverlap(expanded)
         if verticalSizeClass == .compact { return expanded ? max(controls, full * 0.92) : max(controls, full * 0.7) }
@@ -332,8 +350,8 @@ Button { router.tab = .decorate } label: {
                 }
             }
             CharacterComposite(isWorking: running && !paused,
-                               animateLife: roomAnimationsEnabled && !showWage && reward == nil && !confirmStop && !showPlaces,
-                               interactionID: interactionID, onInteract: playWithPiyak, talk: talk,
+                               animateLife: !showWage && reward == nil && !confirmStop && !showPlaces && !showStall,
+                               interactionID: interactionID, onInteract: playWithPiyak, talk: talk, snack: snack,
                                onActivity: { if !thinking { activity = $0 } }, place: place, expanded: expanded)
                 // The room is wider than tall: in the tall panel it sits below the HUD row
                 // instead of floating in the middle with empty floor space underneath.
@@ -400,13 +418,10 @@ Button { router.tab = .decorate } label: {
             roundButton(expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                         label: expanded ? "\(place.title) 작게 보기" : "\(place.title) 크게 보기") { expanded.toggle() }
             roundButton(place.symbol, label: "삐약이가 지낼 곳 고르기, 지금 \(place.title)") { showPlaces = true }
-            roundButton(roomAnimationsEnabled ? "pause.fill" : "play.fill",
-                        label: roomAnimationsEnabled ? "삐약이 움직임 멈추기" : "삐약이 움직임 재생") {
-                roomAnimationsEnabled.toggle()
-                activity = roomAnimationsEnabled ? "삐약이가 다시 움직여요" : "움직임을 잠시 쉬고 있어요"
+            if place == .street {
+                roundButton("takeoutbag.and.cup.and.straw.fill", label: "골목 간식 노점", tint: PB.C.peach) { showStall = true }
+                    .accessibilityHint("포인트로 간식을 사 주면 삐약이가 먹어요")
             }
-            roundButton("hand.tap.fill", label: "삐약이와 놀아주기", tint: PB.C.brandYellow, action: playWithPiyak)
-                .accessibilityHint(place == .room ? "삐약이가 인사하거나 방 안의 가구와 소품으로 놀아요" : "삐약이가 인사하거나 기뻐해요")
             if canTalk {
                 roundButton("bubble.left.fill", label: "삐약이에게 말 걸기") { showTalk = true }
                     .accessibilityHint("춤춰 줘, 오늘 힘들었어처럼 말하면 삐약이가 행동으로 답해요")
@@ -727,8 +742,36 @@ struct WageEntrySheet: View {
                 .stickerRows()
             }
             .stickerFormBackground()
+            .numberPadDismissal()
             .navigationTitle("출근 준비").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } } }
         }.presentationDetents([.medium, .large])
+    }
+}
+
+/// Stops the enclosing UIScrollView from bouncing past its ends. SwiftUI has no
+/// per-edge setting, and `scrollBounceBehavior(.basedOnSize)` still bounces once
+/// the content is taller than the screen.
+private struct ScrollBounceOff: UIViewRepresentable {
+    func makeUIView(context: Context) -> Finder { Finder() }
+    func updateUIView(_ view: Finder, context: Context) { DispatchQueue.main.async { view.apply() } }
+
+    final class Finder: UIView {
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+        }
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            apply()
+        }
+        func apply() {
+            var view = superview
+            while let current = view {
+                if let scroll = current as? UIScrollView { scroll.bounces = false; return }
+                view = current.superview
+            }
+        }
     }
 }

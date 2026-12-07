@@ -104,31 +104,50 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
     @AppStorage("did_onboard") private var didOnboard = false
     @EnvironmentObject private var services: ServiceHolder
-    @State private var tabBarHeight: CGFloat = 76
+    @StateObject private var celebrations = CelebrationCenter()
+    @State private var keyboardShown = false
     var body: some View {
         Group {
             if let session = services.session {
                 Group {
                     if didOnboard {
                         // The system bar is hidden in favour of the sticker tab bar of the B-3 design.
-                        // Each tab keeps room for it, so their own bottom bars sit above it.
-                        TabView(selection: $router.tab) {
-                            HomeView().tabItem { Label("삐약이", systemImage: "house.fill") }.tag(AppRouter.Tab.home)
-                                .modifier(StickerTabSpace(height: tabBarHeight))
-                            DecorateView().tabItem { Label("꾸미기", systemImage: "sparkles") }.tag(AppRouter.Tab.decorate)
-                                .modifier(StickerTabSpace(height: tabBarHeight))
-                            HistoryView().tabItem { Label("기록", systemImage: "calendar") }.tag(AppRouter.Tab.history)
-                                .modifier(StickerTabSpace(height: tabBarHeight))
-                            SettingsView().tabItem { Label("설정", systemImage: "gearshape.fill") }.tag(AppRouter.Tab.settings)
-                                .modifier(StickerTabSpace(height: tabBarHeight))
+                        // The bar sits under the tabs, not over them: a bottom inset given from out here
+                        // did not reach the scroll views inside each tab's NavigationStack, so their last
+                        // rows ended behind the bar and could not be scrolled into view.
+                        VStack(spacing: 0) {
+                            TabView(selection: $router.tab) {
+                                HomeView().tabItem { Label("삐약이", systemImage: "house.fill") }.tag(AppRouter.Tab.home)
+                                    .toolbar(.hidden, for: .tabBar)
+                                DecorateView().tabItem { Label("꾸미기", systemImage: "sparkles") }.tag(AppRouter.Tab.decorate)
+                                    .toolbar(.hidden, for: .tabBar)
+                                HistoryView().tabItem { Label("기록", systemImage: "calendar") }.tag(AppRouter.Tab.history)
+                                    .toolbar(.hidden, for: .tabBar)
+                                SettingsView().tabItem { Label("설정", systemImage: "gearshape.fill") }.tag(AppRouter.Tab.settings)
+                                    .toolbar(.hidden, for: .tabBar)
+                            }
+                            // Like the system tab bar, it stays behind the keyboard: in this stack it
+                            // rode up on top of the number pad and covered the field being typed in.
+                            if !keyboardShown {
+                                StickerTabBar(selection: $router.tab)
+                                    .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 8)
+                                    .frame(maxWidth: 640).frame(maxWidth: .infinity)
+                                    .background(PB.C.bg.ignoresSafeArea(edges: .bottom))
+                            }
                         }
-                        .overlay(alignment: .bottom) {
-                            StickerTabBar(selection: $router.tab)
-                                .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 8)
-                                .frame(maxWidth: 640).frame(maxWidth: .infinity)
-                                .background(PB.C.bg.ignoresSafeArea(edges: .bottom))
-                                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { tabBarHeight = $0 }
+                        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                            // A hardware keyboard leaves only a short bar on screen; keep the tabs then.
+                            let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
+                            let screen = (note.object as? UIScreen)?.bounds ?? UIScreen.main.bounds
+                            keyboardShown = frame.intersection(screen).height > 120
                         }
+                        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                            keyboardShown = false
+                        }
+                        // New badges and 도감 items get a card, confetti and a tap of the haptics.
+                        .background { AchievementWatcher() }
+                        .overlay { CelebrationOverlay() }
+                        .environmentObject(celebrations)
                     } else {
                         OnboardingView { didOnboard = true }
                     }
@@ -155,7 +174,10 @@ struct RootView: View {
         .onChange(of: phase) { _, value in
             if value == .active { services.refresh() }
             else { services.checkpointRewards() }
+            // A badge earned by a stop on the watch waits until the app is in front.
+            celebrations.hold("background", value != .active)
         }
+        .onAppear { celebrations.hold("background", phase != .active) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in services.refresh() }
     }
 }
@@ -336,12 +358,3 @@ private struct DevelopmentDisplayOptions: ViewModifier {
     }
 }
 
-/// Hides the system tab bar and keeps the sticker tab bar's height free at the bottom.
-private struct StickerTabSpace: ViewModifier {
-    let height: CGFloat
-    func body(content: Content) -> some View {
-        content
-            .toolbar(.hidden, for: .tabBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: height).allowsHitTesting(false) }
-    }
-}

@@ -2,7 +2,7 @@ import SwiftUI
 
 struct OnboardingView: View {
     @EnvironmentObject private var session: SessionController
-    @State private var wage = "10000"
+    @State private var wage = String(EarningsCalculator.defaultWage())
     @State private var showingSetup = false
     @State private var loadedWage = false
     @FocusState private var editingWage: Bool

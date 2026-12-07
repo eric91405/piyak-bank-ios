@@ -22,6 +22,8 @@ struct CharacterComposite: View {
     var onInteract: (() -> Void)?
     /// A spoken request from the home screen (말 걸기).
     var talk: PiyakTalkRequest?
+    /// A snack just bought at the street stall.
+    var snack: SnackServing?
     var onActivity: (String) -> Void = { _ in }
     /// Set by the home screen. `nil` keeps the classic room framing used elsewhere.
     var place: PiyakPlace?
@@ -88,7 +90,7 @@ struct CharacterComposite: View {
                        animateInspection: !motionReduced,
                        allowsInspection: allowsInspection, inspectionYaw: inspectionYaw,
                        inspectionZoom: inspectionZoom, inspectionResetID: inspectionResetID,
-                       interactionID: interactionID, onInteract: onInteract, talk: talk,
+                       interactionID: interactionID, onInteract: onInteract, talk: talk, snack: snack,
                        onActivity: onActivity, place: showRoom ? place : nil, expanded: expanded,
                        debugPlaybackGate: debugPlaybackGate, playbackPauseReason: playbackPauseReason)
             // A SceneKit view exposes nothing useful to VoiceOver on its own, so the
@@ -150,6 +152,7 @@ struct PiyakSceneView: UIViewRepresentable {
     var interactionID = 0
     var onInteract: (() -> Void)?
     var talk: PiyakTalkRequest?
+    var snack: SnackServing?
     var onActivity: (String) -> Void = { _ in }
     var place: PiyakPlace?
     var expanded = false
@@ -174,6 +177,8 @@ struct PiyakSceneView: UIViewRepresentable {
         /// A request already present at the first update is not replayed.
         var talkSynced = false
         var lastTalkID: Int?
+        var snackSynced = false
+        var lastSnackID: Int?
         private var characterTap: UITapGestureRecognizer?
         private(set) var inspectionEnabled = false
         private weak var inspectionView: SCNView?
@@ -205,16 +210,35 @@ struct PiyakSceneView: UIViewRepresentable {
         }
 
         @objc private func tappedCharacter(_ gesture: UITapGestureRecognizer) {
-            guard !invalidated, gesture.state == .ended,
-                  let view = gesture.view as? SCNView,
-                  let hit = view.hitTest(gesture.location(in: view), options: [
-                    .searchMode: SCNHitTestSearchMode.closest.rawValue
-                  ]).first else { return }
-            var node: SCNNode? = hit.node
+            guard !invalidated, gesture.state == .ended, let view = gesture.view as? SCNView,
+                  Self.touchesCharacter(at: gesture.location(in: view), in: view) else { return }
+            onInteract?()
+        }
+
+        /// The chick itself is the play button, so a prop in front of it or a tap just
+        /// beside its outline still counts.
+        private static func touchesCharacter(at point: CGPoint, in view: SCNView) -> Bool {
+            let hits = view.hitTest(point, options: [.searchMode: SCNHitTestSearchMode.all.rawValue])
+            if hits.contains(where: { isCharacter($0.node) }) { return true }
+            guard let chick = view.scene?.rootNode.childNode(withName: "piyak", recursively: true),
+                  let camera = view.pointOfView else { return false }
+            let (localCenter, localRadius) = chick.boundingSphere
+            let center = chick.convertPosition(localCenter, to: nil)
+            let radius = simd_length(chick.simdConvertVector(simd_float3(localRadius, 0, 0), to: nil))
+            let edge = SCNVector3(simd_float3(center) + camera.simdWorldRight * radius)
+            let projectedCenter = view.projectPoint(center), projectedEdge = view.projectPoint(edge)
+            guard projectedCenter.z > 0, projectedCenter.z < 1 else { return false }
+            let reach = hypot(CGFloat(projectedEdge.x - projectedCenter.x), CGFloat(projectedEdge.y - projectedCenter.y))
+            return hypot(point.x - CGFloat(projectedCenter.x), point.y - CGFloat(projectedCenter.y)) <= reach
+        }
+
+        private static func isCharacter(_ node: SCNNode) -> Bool {
+            var node: SCNNode? = node
             while let current = node {
-                if current.name == "piyak" { onInteract?(); return }
+                if current.name == "piyak" { return true }
                 node = current.parent
             }
+            return false
         }
 
         func captureInspectionCamera(in view: SCNView) {
@@ -511,6 +535,27 @@ struct PiyakSceneView: UIViewRepresentable {
                 }
             }
         }
+        if !coordinator.snackSynced || coordinator.lastSnackID != snack?.id {
+            let hasPreviousValue = coordinator.snackSynced
+            coordinator.snackSynced = true
+            coordinator.lastSnackID = snack?.id
+            if hasPreviousValue, let snack {
+                if animated, coordinator.behavior?.eat(snack.snack) == true {
+                    SCNTransaction.flush()
+                    view.setNeedsDisplay()
+                } else {
+                    // Paused (Reduce Motion, low power): the snack is still eaten, in words.
+                    let generation = coordinator.sceneGeneration
+                    Task { @MainActor [weak coordinator] in
+                        guard let coordinator, !coordinator.invalidated,
+                              coordinator.sceneGeneration == generation,
+                              coordinator.lastSnackID == snack.id else { return }
+                        coordinator.lastActivity = snack.snack.line
+                        coordinator.onActivity(snack.snack.line)
+                    }
+                }
+            }
+        }
         if pauseReasonChanged || resumed {
             let generation = coordinator.sceneGeneration
             let expectedReason = playbackPauseReason
@@ -554,4 +599,11 @@ struct PiyakSceneView: UIViewRepresentable {
         coordinator.wasAnimating = false
         view.rendersContinuously = false; view.isPlaying = false; view.scene = nil
     }
+}
+
+/// A snack from the street stall for the scene to play once. A new `id` plays again,
+/// so buying the same snack twice is eaten twice.
+struct SnackServing: Equatable {
+    let id: Int
+    let snack: Snack
 }

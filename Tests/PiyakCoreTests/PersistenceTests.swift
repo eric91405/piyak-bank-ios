@@ -141,6 +141,16 @@ private struct DiskFailure: Error {}
     #expect(f.controller.current != nil)
 }
 
+@Test @MainActor func unsetWageStartsAtTheMinimumWage() throws {
+    let f = try Fixture(); defer { f.clean() }
+    // The fixture's clock is in May 2026 and nothing has been saved.
+    #expect(f.defaults.object(forKey: "hourly_wage") == nil)
+    #expect(f.controller.preferredWage == 10_320)
+    f.defaults.set(9_000, forKey: "hourly_wage")
+    let other = SessionController(context: f.container.mainContext, economy: f.store, scheduler: Reminders(), defaults: f.defaults)
+    #expect(other.preferredWage == 9_000)
+}
+
 @Test @MainActor func preferencesPersistAndFreeCatalogMigrates() throws {
     let f = try Fixture(); defer { f.clean() }
     f.controller.preferredWage = 15_000

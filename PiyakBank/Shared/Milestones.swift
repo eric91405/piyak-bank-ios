@@ -174,6 +174,15 @@ enum Milestone: String, CaseIterable, Identifiable, Sendable {
         return min(1, max(0, Double(p.value - baseline) / Double(span)))
     }
 
+    /// 새로 받은 배지와, 다음 비교에 쓸 '이미 축하한 배지' 목록.
+    /// 처음 확인할 때(`seen == nil`)는 이미 받은 배지를 축하하지 않고 기록만 한다.
+    /// 기록을 지우거나 초기화해 조건에서 벗어난 배지는 목록에서도 빠지므로, 다시 받으면 또 축하한다.
+    static func newlyEarned(_ stats: WorkStats, seen: Set<String>?) -> (earned: [Milestone], seen: Set<String>) {
+        let done = Set(allCases.filter { $0.isDone(stats) }.map(\.rawValue))
+        guard let seen else { return ([], done) }
+        return (allCases.filter { done.contains($0.rawValue) && !seen.contains($0.rawValue) }, done)
+    }
+
     /// 다음 목표. 첫 근무 전에는 '첫 출근', 그 뒤에는 아직 못 받은 배지 중 진행률이 가장 높은 것(같으면 정의 순서).
     static func next(_ stats: WorkStats) -> Milestone? {
         if !Milestone.firstShift.isDone(stats) { return .firstShift }

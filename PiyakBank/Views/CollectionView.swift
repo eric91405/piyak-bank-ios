@@ -10,7 +10,7 @@ struct CollectionView: View {
     @AppStorage(PaySettings.kFirstWeekday, store: AppConfig.shared) private var firstWeekday = PayEstimates.defaultFirstWeekday
     @State private var tab = Tab.badges
 
-    enum Tab: Hashable { case badges, items }
+    enum Tab: Hashable { case badges, items, snacks }
 
     static let slotOrder: [DecorSlot] = [.bodyFront, .headTop, .eyes, .neck, .bg, .wallDeco, .bigFurniture, .floorProp, .rug,
                                          .streetProp, .farmProp, .roofProp, .campProp]
@@ -38,8 +38,13 @@ struct CollectionView: View {
                 Picker("보기", selection: $tab) {
                     Text("근무 배지").tag(Tab.badges)
                     Text("아이템 도감").tag(Tab.items)
+                    Text("맛 도감").tag(Tab.snacks)
                 }.pickerStyle(.segmented)
-                if tab == .badges { badgeList(stats) } else { itemBook }
+                switch tab {
+                case .badges: badgeList(stats)
+                case .items: itemBook
+                case .snacks: tasteBook
+                }
                 Text("배지는 기록을 기념할 뿐 포인트를 주지 않아요. 근무 시간에는 직접 추가한 기록도 들어가요.")
                     .font(.caption).foregroundStyle(PB.C.secondary)
             }
@@ -102,6 +107,48 @@ struct CollectionView: View {
         case .level5, .level10: "지금 Lv.\(progress.value) / 목표 Lv.\(progress.target)"
         default: "\(min(progress.value, progress.target)) / \(progress.target)\(milestone.unit)"
         }
+    }
+
+    /// Snacks the chick has eaten at the street stall. Counted from the point ledger.
+    private var tasteBook: some View {
+        let eaten = SnackStall.eaten(in: transactions)
+        let tasted = SnackStall.menu.filter { (eaten[$0.id] ?? 0) > 0 }.count
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("골목 간식", systemImage: "takeoutbag.and.cup.and.straw.fill").font(PB.F.display(18, relativeTo: .headline))
+                Spacer()
+                Text("\(tasted) / \(SnackStall.menu.count)").font(PB.F.display(16, relativeTo: .subheadline)).monospacedDigit()
+                    .foregroundStyle(tasted == SnackStall.menu.count ? PB.C.accent : PB.C.secondary)
+            }
+            LazyVGrid(columns: [.init(.adaptive(minimum: 96), spacing: 10)], spacing: 10) {
+                ForEach(SnackStall.menu) { snack in
+                    let count = eaten[snack.id] ?? 0
+                    VStack(spacing: 4) {
+                        SnackPicture(id: snack.id, tasted: count > 0).frame(height: 56)
+                            .overlay(alignment: .topTrailing) {
+                                if count == 0 { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(PB.C.secondary) }
+                            }
+                        Text(count > 0 ? snack.name : "아직 몰라요").font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                            .foregroundStyle(count > 0 ? PB.C.textBrown : PB.C.secondary)
+                        Text(count > 0 ? "\(count)번 먹음" : snack.price.points).font(.caption2).monospacedDigit()
+                            .foregroundStyle(PB.C.secondary)
+                    }
+                    .padding(8).frame(maxWidth: .infinity)
+                    .background {
+                        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        if count > 0 {
+                            shape.fill(PB.C.bg).overlay(shape.strokeBorder(PB.C.line, lineWidth: 2))
+                        } else {
+                            shape.fill(PB.C.bg.opacity(0.65))
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(count > 0 ? "\(snack.name), \(count)번 먹었어요" : "아직 먹어 보지 않은 간식, \(snack.price.points)")
+                }
+            }
+            Text("상점가 골목의 간식 노점에서 포인트로 사 줄 수 있어요. 간식은 배지·레벨과 상관없어요.")
+                .font(.caption).foregroundStyle(PB.C.secondary)
+        }.gameCard()
     }
 
     private var itemBook: some View {

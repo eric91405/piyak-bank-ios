@@ -218,6 +218,7 @@ struct PaySettingsView: View {
         }
         .navigationTitle("급여 계산").navigationBarTitleDisplayMode(.inline)
         .stickerFormBackground()
+        .numberPadDismissal()
         .onAppear { goalText = goal > 0 ? String(goal) : "" }
     }
 }

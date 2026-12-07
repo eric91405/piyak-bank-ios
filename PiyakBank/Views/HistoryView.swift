@@ -59,8 +59,21 @@ struct HistoryView: View {
                         Text("\(dayRecords.count)개의 근무").font(.caption).foregroundStyle(PB.C.secondary)
                     }
                     if dayRecords.isEmpty {
-                        ContentUnavailableView("아직 조용한 하루예요", systemImage: "calendar.badge.plus",
-                                               description: Text("놓친 근무가 있다면 오른쪽 위 +로 추가해 주세요."))
+                        // ContentUnavailableView reports less height than it draws inside a ScrollView,
+                        // so its last line ended under the tab bar.
+                        VStack(spacing: 8) {
+                            Image(systemName: "calendar.badge.plus")
+                                .font(.system(size: 40, weight: .semibold)).foregroundStyle(PB.C.secondary)
+                                .padding(.bottom, 4)
+                            Text("아직 조용한 하루예요").font(PB.F.display(20, relativeTo: .title3))
+                                .foregroundStyle(PB.C.ink)
+                            Text("놓친 근무가 있다면 오른쪽 위 +로 추가해 주세요.")
+                                .font(.subheadline).foregroundStyle(PB.C.secondary)
+                        }
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity).padding(.vertical, 24)
+                        .accessibilityElement(children: .combine)
                     }
                     ForEach(dayRecords) { record in
                         VStack(alignment: .leading, spacing: 12) {
@@ -186,6 +199,7 @@ struct WorkRecordEditor: View {
                 }.stickerRows()
             }
             .stickerFormBackground()
+            .numberPadDismissal()
             .navigationTitle(revision == nil ? "놓친 근무 추가" : "근무 기록 수정").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }

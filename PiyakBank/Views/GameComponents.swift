@@ -27,6 +27,23 @@ extension View {
                  line: CGFloat = 2.5, shade: Color = PB.C.line) -> some View {
         modifier(Sticker(fill: fill, radius: radius, depth: depth, line: line, shade: shade))
     }
+
+    /// The number pad has no return key, so once it was up nothing closed it and it
+    /// covered the rest of the form. A 완료 button above it and dragging the form both do.
+    /// Put it once per screen: two keyboard toolbars in one hierarchy show both buttons.
+    func numberPadDismissal() -> some View {
+        scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("완료") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .bold()
+                    .accessibilityHint("숫자 키패드를 닫아요")
+                }
+            }
+    }
 }
 
 struct GameButtonStyle: ButtonStyle {
