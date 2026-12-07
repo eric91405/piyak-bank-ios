@@ -23,6 +23,9 @@ struct HomeView: View {
     @AppStorage(PiyakPlace.expandedKey) private var expanded = false
     @State private var showPlaces = false
     @State private var showTalk = false
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var screenshotCollection = ScreenshotDemo.opensCollection
+    #endif
     @State private var canTalk = false
     @State private var talk: PiyakTalkRequest?
     @State private var talkSequence: UInt64 = 0
@@ -97,6 +100,9 @@ struct HomeView: View {
             }
             .background(PB.C.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+            #if DEBUG && targetEnvironment(simulator)
+            .navigationDestination(isPresented: $screenshotCollection) { CollectionView() }
+            #endif
             .sheet(isPresented: $showPlaces) {
                 PlacePickerSheet(selection: $placeRaw, unlocked: unlockedPlaces, balance: balance) { place in
                     try session.economy.unlockPlace(place.rawValue)

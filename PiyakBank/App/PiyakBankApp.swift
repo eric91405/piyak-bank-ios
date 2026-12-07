@@ -83,6 +83,9 @@ final class AppPersistence: ObservableObject {
 final class AppRouter: ObservableObject {
     enum Tab: Hashable { case home, decorate, history, settings }
     @Published var tab: Tab = .home
+    #if DEBUG && targetEnvironment(simulator)
+    init() { tab = ScreenshotDemo.initialTab }
+    #endif
     func handle(url: URL) {
         guard url.scheme?.lowercased() == "piyakbank" else { return }
         switch url.host {
@@ -183,6 +186,7 @@ final class ServiceHolder: ObservableObject {
                     }
                 }
             }
+            try ScreenshotDemo.seedIfRequested(context: context, economy: economy)
             #endif
             let controller = SessionController(context: context, economy: economy, scheduler: NotificationScheduler(), beforeReset: {
                 guard let storeURL = context.container.configurations.first?.url else { throw StoreMigration.Failure.incompleteStore }
@@ -202,6 +206,9 @@ final class ServiceHolder: ObservableObject {
             self.bridge = bridge
             controller.syncDelegate = bridge
             self.session = controller
+            #if DEBUG && targetEnvironment(simulator)
+            ScreenshotDemo.startIfRequested(controller)
+            #endif
             self.error = nil
             WorkActivityManager.shared.savedSegments = { id in
                 var descriptor = FetchDescriptor<WorkSession>(predicate: #Predicate { $0.id == id && $0.isActive == false })
