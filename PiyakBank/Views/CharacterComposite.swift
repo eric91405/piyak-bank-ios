@@ -698,10 +698,19 @@ struct PlaceActionRequest: Equatable {
 }
 
 enum PlaceAction: Equatable {
+    /// A snack from the cart, or a drink from the vending machine (`Snack.isDrink`).
     case eat(Snack)
     case plant(Crop)
     case harvest(Crop)
     case roast
+    /// The farm's wild flowers: a long sniff, then a sneeze.
+    case sniff
+    /// The roof's mat: soap bubbles blown toward the sunset.
+    case bubbles
+    /// The camp's hammock: a hop in, and a nap.
+    case hammock
+    /// The bedroom's bed and the attic's telescope, any time.
+    case nap, stargaze
 
     /// Said instead when the scene cannot play it (Reduce Motion, low power).
     var line: String {
@@ -710,6 +719,11 @@ enum PlaceAction: Equatable {
         case .plant(let crop): "\(PiyakOutdoorBehavior.josa(crop.name, "을", "를")) 심었어! 일하면 쑥쑥 자랄 거야"
         case .harvest(let crop): crop.line
         case .roast: "마시멜로 구워 먹었어! 달콤해"
+        case .sniff: "꽃향기 맡다가 에취! 재채기했어"
+        case .bubbles: "비눗방울을 후~ 불었어!"
+        case .hammock: "해먹에서 흔들흔들 낮잠 잤어"
+        case .nap: "침대에서 새근새근 낮잠 잤어"
+        case .stargaze: "망원경으로 별을 실컷 봤어"
         }
     }
 }

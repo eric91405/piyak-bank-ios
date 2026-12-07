@@ -111,19 +111,20 @@ struct CollectionView: View {
         }
     }
 
-    /// Snacks the chick has eaten at the street stall. Counted from the point ledger.
+    /// Snacks the chick has eaten at the street's cart and drinks from its vending machine.
+    /// Counted from the point ledger.
     private var tasteBook: some View {
         let eaten = SnackStall.eaten(in: transactions)
-        let tasted = SnackStall.menu.filter { (eaten[$0.id] ?? 0) > 0 }.count
+        let tasted = SnackStall.all.filter { (eaten[$0.id] ?? 0) > 0 }.count
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("골목 간식", systemImage: "takeoutbag.and.cup.and.straw.fill").font(PB.F.display(18, relativeTo: .headline))
+                Label("골목 간식·음료", systemImage: "takeoutbag.and.cup.and.straw.fill").font(PB.F.display(18, relativeTo: .headline))
                 Spacer()
-                Text("\(tasted) / \(SnackStall.menu.count)").font(PB.F.display(16, relativeTo: .subheadline)).monospacedDigit()
-                    .foregroundStyle(tasted == SnackStall.menu.count ? PB.C.accent : PB.C.secondary)
+                Text("\(tasted) / \(SnackStall.all.count)").font(PB.F.display(16, relativeTo: .subheadline)).monospacedDigit()
+                    .foregroundStyle(tasted == SnackStall.all.count ? PB.C.accent : PB.C.secondary)
             }
             LazyVGrid(columns: [.init(.adaptive(minimum: 96), spacing: 10)], spacing: 10) {
-                ForEach(SnackStall.menu) { snack in
+                ForEach(SnackStall.all) { snack in
                     let count = eaten[snack.id] ?? 0
                     VStack(spacing: 4) {
                         SnackPicture(id: snack.id, tasted: count > 0).frame(height: 56)
@@ -132,7 +133,7 @@ struct CollectionView: View {
                             }
                         Text(count > 0 ? snack.name : "아직 몰라요").font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.7)
                             .foregroundStyle(count > 0 ? PB.C.textBrown : PB.C.secondary)
-                        Text(count > 0 ? "\(count)번 먹음" : snack.price.points).font(.caption2).monospacedDigit()
+                        Text(count > 0 ? "\(count)번 \(snack.isDrink ? "마심" : "먹음")" : snack.price.points).font(.caption2).monospacedDigit()
                             .foregroundStyle(PB.C.secondary)
                     }
                     .padding(8).frame(maxWidth: .infinity)
@@ -145,10 +146,11 @@ struct CollectionView: View {
                         }
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(count > 0 ? "\(snack.name), \(count)번 먹었어요" : "아직 먹어 보지 않은 간식, \(snack.price.points)")
+                    .accessibilityLabel(count > 0 ? "\(snack.name), \(count)번 \(snack.isDrink ? "마셨어요" : "먹었어요")"
+                                        : "아직 \(snack.isDrink ? "마셔 보지 않은 음료" : "먹어 보지 않은 간식"), \(snack.price.points)")
                 }
             }
-            Text("상점가 골목의 간식 노점에서 포인트로 사 줄 수 있어요. 간식은 배지·레벨과 상관없어요.")
+            Text("상점가 골목의 간식 수레와 자판기에서 포인트로 사 줄 수 있어요. 간식과 음료는 배지·레벨과 상관없어요.")
                 .font(.caption).foregroundStyle(PB.C.secondary)
         }.gameCard()
     }

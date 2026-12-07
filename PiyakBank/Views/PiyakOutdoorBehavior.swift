@@ -41,6 +41,16 @@ extension PiyakLife {
 }
 
 extension PiyakBehavior: PiyakLife {
+    /// Only the bedroom's bed and the attic's telescope are done in a room.
+    @discardableResult
+    func perform(_ action: PlaceAction) -> Bool {
+        switch action {
+        case .nap: spendBreakVisit(.rest, for: 16)
+        case .stargaze: spendBreakVisit(.stargaze, for: 12)
+        default: false
+        }
+    }
+
     @discardableResult
     func respond(to action: PiyakTalkAction, saying line: String) -> Bool {
         let activity: PiyakActivity = switch action {
@@ -90,6 +100,13 @@ final class PiyakOutdoorBehavior: PiyakLife {
     /// The camp's roasting stick, held toward the fire.
     private let stick: (holder: SCNNode, marshmallow: SCNNode)
     private let puffs: [SCNNode]
+    /// How the drink in the wings is had: through a straw, or tipped up from a can.
+    private var drinkStyle: PiyakSnackModel.Drink = .straw
+    /// The roof's bubble wand, held to the beak, and the bubbles, loose in the world once blown.
+    private let wand: SCNNode
+    private let bubbles: [SCNNode]
+    /// The z's over the chick asleep in the camp's hammock, in the world.
+    private let snores: [SCNNode]
     private let place: PiyakPlace
     private let plot: (root: SCNNode, plant: SCNNode, sign: SCNNode, sparkle: SCNNode)?
     /// What the plot shows, and what it will show once the chick has planted or picked.
@@ -106,6 +123,8 @@ final class PiyakOutdoorBehavior: PiyakLife {
     private var activeSpot: PiyakOutdoorSpot?
     private var activity = ""
     private let announce: (String) -> Void
+    /// The camp only: turns the camera to the hammock while the chick naps in it.
+    private let swing: CameraSwing?
 
     init(stage: PiyakOutdoorStage, place: PiyakPlace, announce: @escaping (String) -> Void) {
         self.stage = stage; scene = stage.scene; chick = stage.chick; self.announce = announce; self.place = place
@@ -135,6 +154,9 @@ final class PiyakOutdoorBehavior: PiyakLife {
             puff.geometry?.firstMaterial?.lightingModel = .constant
             return puff
         }
+        wand = PiyakPlayProps.wand()
+        bubbles = (0..<8).map { PiyakPlayProps.bubble(radius: [0.26, 0.34, 0.21, 0.3][$0 % 4]) }
+        snores = (0..<3).map(PiyakPlayProps.snore)
         if place == .farm {
             let plot = PiyakCropModel.plot()
             plot.root.simdPosition = SIMD3(Self.plotAt.x, stage.ground(Self.plotAt.x, Self.plotAt.y) + 0.02, Self.plotAt.y)
@@ -151,9 +173,20 @@ final class PiyakOutdoorBehavior: PiyakLife {
             cart.simdEulerAngles.y = PiyakSnackCart.yaw
             stage.scene.rootNode.addChildNode(cart)
         }
-        for prop in hearts + crumbs + steam + puffs + [snackHolder, produceHolder, stick.holder] {
+        for prop in hearts + crumbs + steam + puffs + [snackHolder, produceHolder, stick.holder, wand] {
             prop.isHidden = true
             stage.chick.addChildNode(prop)
+        }
+        for loose in bubbles + snores {
+            loose.isHidden = true
+            stage.scene.rootNode.addChildNode(loose)
+        }
+        if place == .camp {
+            let swing = CameraSwing(eye: Self.hammockEye, look: Self.hammockLook)
+            stage.camera.node.constraints = (stage.camera.node.constraints ?? []) + [swing.constraint]
+            self.swing = swing
+        } else {
+            swing = nil
         }
     }
 
@@ -175,6 +208,7 @@ final class PiyakOutdoorBehavior: PiyakLife {
         generation &+= 1
         let token = generation
         scene.rootNode.removeAction(forKey: "piyak.life")
+        swing?.turn(false)
         neutral()
         activeSpot = nil
         scene.rootNode.runAction(.sequence(routine(from: point, working: working, token: token)), forKey: "piyak.life")
@@ -222,6 +256,10 @@ final class PiyakOutdoorBehavior: PiyakLife {
         case .plant(let crop): return tend(crop, harvesting: false)
         case .harvest(let crop): return tend(crop, harvesting: true)
         case .roast: return roast()
+        case .sniff: return sniff()
+        case .bubbles: return blowBubbles()
+        case .hammock: return hammockNap()
+        case .nap, .stargaze: return false
         }
     }
 
@@ -231,6 +269,7 @@ final class PiyakOutdoorBehavior: PiyakLife {
               scene.rootNode.action(forKey: "piyak.life") != nil else { return nil }
         generation &+= 1
         scene.rootNode.removeAction(forKey: "piyak.life")
+        swing?.turn(false)
         releaseGarden()
         neutral()
         activeSpot = nil
@@ -253,10 +292,12 @@ final class PiyakOutdoorBehavior: PiyakLife {
         guard let (token, working) = takeOver() else { return false }
         snackHolder.childNodes.forEach { $0.removeFromParentNode() }
         snackHolder.addChildNode(PiyakSnackModel.make(snack.id))
+        snackHolder.eulerAngles = SCNVector3Zero
         let look = PiyakSnackModel.look(snack.id)
         crumbs.forEach { $0.geometry?.firstMaterial?.diffuse.contents = Self.uiColor(look.crumb) }
         snackSteams = look.steams
         let here = point
+        if let style = look.drink { return drink(snack, style: style, at: here, working: working, token: token) }
         let duration = Self.eatDuration
         var actions: [SCNAction] = [
             turn(toward: facingCamera(from: here), token: token),
@@ -320,8 +361,12 @@ final class PiyakOutdoorBehavior: PiyakLife {
             puff.scale = SCNVector3(grow, grow, grow)
             puff.opacity = CGFloat(sin(phase * .pi) * 0.55 * holding)
         }
-        // Afterwards: a happy wiggle with squinting eyes, wings flapping, and hearts.
-        let happy = Self.smooth((t - lastBite - 0.45) / 0.4) * envelope
+        performDelight(t, from: lastBite + 0.45, envelope: envelope)
+    }
+
+    /// Afterwards: a happy wiggle with squinting eyes, wings flapping, and hearts, from `start`.
+    private func performDelight(_ t: Double, from start: Double, envelope: Double) {
+        let happy = Self.smooth((t - start) / 0.4) * envelope
         guard happy > 0 else { return }
         rig["bodyRig"]?.eulerAngles.z = SCNFloat(sin(t * 9) * 0.06 * happy)
         rig["headRig"]?.eulerAngles.z = SCNFloat(sin(t * 9 + 0.6) * 0.1 * happy)
@@ -329,7 +374,6 @@ final class PiyakOutdoorBehavior: PiyakLife {
         let flap = (0.55 + sin(t * 14) * 0.25) * happy
         rig["wing.right"]?.eulerAngles.z += SCNFloat(flap)
         rig["wing.left"]?.eulerAngles.z -= SCNFloat(flap)
-        let start = lastBite + 0.45
         for (i, heart) in hearts.enumerated() {
             let p = min(1, max(0, (t - start - Double(i) * 0.3) / 1.4))
             heart.isHidden = p <= 0 || p >= 1
@@ -338,6 +382,116 @@ final class PiyakOutdoorBehavior: PiyakLife {
             heart.scale = SCNVector3(grow, grow, grow * 0.75)
             heart.opacity = CGFloat(sin(p * .pi) * envelope)
         }
+    }
+
+    // MARK: - Drinks (street vending machine)
+
+    /// Sips at these moments; each lasts `sipLength`.
+    private static let sips: [Double] = [1.0, 2.05, 3.1]
+    private static let sipLength = 0.75
+    private static let drinkDuration: TimeInterval = 5.6
+
+    /// At the machine, a poke at its button first, then a few steps out onto the road, where
+    /// the street tree no longer hides the machine; there, turned to the viewer, three sips
+    /// and a happy wiggle. Call with the state lock held.
+    private func drink(_ snack: Snack, style: PiyakSnackModel.Drink, at here: SIMD2<Float>,
+                       working: Bool, token: UInt64) -> Bool {
+        drinkStyle = style
+        var actions: [SCNAction] = []
+        var end = here
+        if place == .street, simd_distance(here, Self.vendingStand) < 0.6 {
+            actions += [turn(toward: Self.vendingFacing, token: token),
+                        announcement("자판기 버튼 꾹!", token: token),
+                        pose(duration: 0.9, token: token) { $0.performPress($1) }]
+            actions += walk(from: here, to: Self.vendingSip, working: working,
+                            label: "\(snack.name) 들고 나오는 중", token: token)
+            end = Self.vendingSip
+        }
+        let duration = Self.drinkDuration
+        actions += [
+            turn(toward: facingCamera(from: end), token: token),
+            announcement(snack.line, token: token),
+            pose(duration: duration, token: token) { $0.performDrink($1, duration: duration) },
+            event(token: token) { behavior in
+                behavior.neutral()
+                behavior.moveChick(to: end)
+            },
+        ]
+        actions += finish(at: end, working: working, token: token)
+        scene.rootNode.runAction(.sequence(actions), forKey: "piyak.life")
+        return true
+    }
+
+    /// A poke at the machine's button with the right wing, leaning in a little.
+    private func performPress(_ t: Double) {
+        neutral()
+        let poke = sin(.pi * min(1, t / 0.9))
+        rig["wing.right"]?.eulerAngles.x = SCNFloat(-1.4 * poke)
+        rig["bodyRig"]?.eulerAngles.x = SCNFloat(0.06 * poke)
+        rig["headRig"]?.eulerAngles.x = SCNFloat(0.08 * poke)
+    }
+
+    /// The beak, as the head tips: the straw's tip and the can's rim are brought to it.
+    private static func beak(nod: Double) -> SIMD3<Double> {
+        SIMD3(0, 1.42 * cos(nod) - 0.84 * sin(nod), 1.42 * sin(nod) + 0.84 * cos(nod))
+    }
+
+    /// Holds the drink up in both wings and has it in three sips: the head dips to the straw
+    /// and the carton gives a little each time, or the can tips up to the beak, more as it
+    /// empties, with fizz rising. Then the drink goes and the chick wiggles happily.
+    private func performDrink(_ t: Double, duration: Double) {
+        neutral()
+        blink(t)
+        let last = Self.sips[Self.sips.count - 1] + Self.sipLength
+        let envelope = min(Self.smooth(t / 0.5), Self.smooth((duration - t) / 0.5))
+        let holding = min(Self.smooth(t / 0.4), Self.smooth((last + 0.35 - t) / 0.35))
+        rig["wing.left"]?.eulerAngles.x = SCNFloat(-1.05 * holding)
+        rig["wing.right"]?.eulerAngles.x = SCNFloat(-1.05 * holding)
+        var sip = 0.0, done = 0
+        for start in Self.sips {
+            let d = t - start
+            if d >= Self.sipLength { done += 1 }
+            guard d > -0.2, d < Self.sipLength else { continue }
+            sip = max(sip, d < 0 ? Self.smooth((d + 0.2) / 0.2) : 1 - Self.smooth((d - Self.sipLength + 0.22) / 0.22))
+        }
+        let appear = Self.smooth((t - 0.1) / 0.35)
+        let size = appear * (1 + 0.3 * sin(appear * .pi)) * 2.0 * holding
+        snackHolder.isHidden = size < 0.02
+        switch drinkStyle {
+        case .straw:
+            // Head down to the straw (its tip just in front of the beak); the carton gives a
+            // little at every sip.
+            rig["headRig"]?.eulerAngles.x = SCNFloat(0.04 * holding + 0.08 * sip)
+            let squeeze = 1 - 0.05 * Double(done) - 0.04 * sip
+            snackHolder.position = SCNVector3(0, 0.86, 1.09)
+            snackHolder.eulerAngles = SCNVector3Zero
+            snackHolder.scale = SCNVector3(SCNFloat(size * squeeze), SCNFloat(size), SCNFloat(size * squeeze))
+        case .can:
+            // Head back a little and the can up to the beak, tipped further as it empties.
+            let nod = 0.04 * holding - 0.14 * sip
+            rig["headRig"]?.eulerAngles.x = SCNFloat(nod)
+            let tilt = -(0.95 + 0.22 * Double(min(done, 2))) * sip
+            let lip = Self.beak(nod: nod) + SIMD3(0, -0.02, 0.06)
+            let top = SIMD3(0, 0.23 * cos(tilt), 0.23 * sin(tilt))
+            let rest = SIMD3<Double>(0, 1.0, 1.06)
+            let at = rest + (lip - top - rest) * sip
+            snackHolder.position = SCNVector3(SCNFloat(at.x), SCNFloat(at.y), SCNFloat(at.z))
+            snackHolder.eulerAngles = SCNVector3(SCNFloat(tilt), 0, 0)
+            snackHolder.scale = SCNVector3(SCNFloat(size), SCNFloat(size), SCNFloat(size))
+            // Fizz: small bubbles rising from the rim while it is up.
+            for (i, bead) in crumbs.enumerated() {
+                let q = (t * 1.6 + Double(i) / Double(crumbs.count)).truncatingRemainder(dividingBy: 1)
+                bead.isHidden = sip < 0.4
+                bead.position = SCNVector3(SCNFloat(sin(Double(i) * 2.4) * 0.08), SCNFloat(lip.y + 0.04 + q * 0.4),
+                                           SCNFloat(lip.z + 0.1 + cos(Double(i) * 1.7) * 0.05))
+                let grow = SCNFloat(0.5 + q * 0.4)
+                bead.scale = SCNVector3(grow, grow, grow)
+                bead.opacity = CGFloat(sin(q * .pi) * 0.8)
+            }
+        }
+        // A gulp at the end of each sip: the throat (body) swells and settles.
+        rig["bodyRig"]?.scale.y *= SCNFloat(1 + 0.025 * sip)
+        performDelight(t, from: last + 0.3, envelope: envelope)
     }
 
     // MARK: - Farm plot
@@ -722,6 +876,40 @@ final class PiyakOutdoorBehavior: PiyakLife {
     private static let outfitStand = SIMD2<Float>(-4.2, -8.6)
     /// The roof's photo spot: the city skyline behind the chick, the camera in front.
     private static let photoStand = SIMD2<Float>(0.0, -8.3)
+    /// Before the vending machine on the left pavement (its face at x = -5.45, see the street
+    /// in `OutdoorBuilder`), the lamp behind and the café table clear to the side.
+    private static let vendingStand = SIMD2<Float>(-4.4, 4.7)
+    private static let vendingFacing = -Float.pi / 2
+    /// Where the drink is had: on the road's edge in front of the machine and the tree.
+    private static let vendingSip = SIMD2<Float>(-2.4, 5.6)
+    /// The middle of the white pair of wild flowers by the farm path; the chick stands behind
+    /// them, so it faces the flowers and, three quarters on, the viewer too.
+    private static let flowerAt = SIMD2<Float>(2.1, 6.55)
+    private static let flowerStand = SIMD2<Float>(1.5, 5.7)
+    private static var flowerFacing: Float { atan2(flowerAt.x - flowerStand.x, flowerAt.y - flowerStand.y) }
+    /// The roof's mat; bubbles go off to the right, over the planter and into the sky.
+    private static let bubbleStand = SIMD2<Float>(3.2, 5.4)
+    private static let bubbleFacing: Float = 0.5
+    /// The hammock's low middle between the two trees and its height there, and which way its
+    /// open side faces on the ground (toward the camera); see the camp in `OutdoorBuilder`.
+    private static let hammockMiddle = SIMD3<Float>(8.4, 1.5, -4.4)
+    private static let hammockSide = simd_normalize(SIMD2<Float>(-2.1, 3.0))
+    private static var hammockStand: SIMD2<Float> { SIMD2(hammockMiddle.x, hammockMiddle.z) + hammockSide * 1.05 }
+    private static var hammockOut: Float { atan2(hammockSide.x, hammockSide.y) }
+    /// Along the hammock (the way its foot end, by the second tree, lies) and the chick's lean
+    /// that way as it lies down: rolled onto its side, head toward that end, so the face comes
+    /// down below the trees' low leaves, which hide anything sitting up there.
+    private static var hammockAlong: SIMD3<Float> { simd_normalize(SIMD3(hammockSide.y, 0, -hammockSide.x)) }
+    private static let hammockRoll: Float = 1.15
+    /// Where the feet rest: a little toward the first tree, so the head lies near the middle,
+    /// sunk into the fabric and a little toward its open side.
+    private static var hammockSeat: SIMD3<Float> {
+        hammockMiddle + hammockAlong * -0.38 + SIMD3(hammockSide.x * 0.08, 0.04 - 0.16, hammockSide.y * 0.08)
+    }
+    /// Seen from the camp's camera the hammock hangs behind a pine; for the nap the camera
+    /// moves to the front of the hammock, lower and nearer, over the fire's clearing.
+    private static let hammockEye = SIMD3<Float>(4.12, 3.97, 6.9)
+    private static var hammockLook: SIMD3<Float> { hammockSeat + hammockAlong * 0.6 + SIMD3(0, 0.9, 0) }
 
     /// Where the chick stands at a spot of this place, what it faces there, and any
     /// waypoints on the way (the farm's prop corner is reached past the plot).
@@ -732,6 +920,10 @@ final class PiyakOutdoorBehavior: PiyakLife {
         case (.farm, .garden): return (Self.plotStand, Self.plotFacing, [])
         case (.roof, .photo): return (Self.photoStand, 0.3, [])
         case (.camp, .campfire): return (Self.fireSeat, Self.fireFacing, [])
+        case (.street, .vending): return (Self.vendingStand, Self.vendingFacing, [])
+        case (.farm, .flowers): return (Self.flowerStand, Self.flowerFacing, [])
+        case (.roof, .bubbles): return (Self.bubbleStand, Self.bubbleFacing, [])
+        case (.camp, .hammock): return (Self.hammockStand, Self.hammockOut + .pi, [])
         case (_, .placeProp):
             guard let spot = OutdoorBuilder.propSpot(place.rawValue) else { return nil }
             return (SIMD2(spot.visit.x, spot.visit.z), spot.visit.facing, spot.detour.reversed().map { SIMD2($0.x, $0.z) })
@@ -771,6 +963,251 @@ final class PiyakOutdoorBehavior: PiyakLife {
         actions += finish(at: here, working: working, token: token)
         scene.rootNode.runAction(.sequence(actions), forKey: "piyak.life")
         return true
+    }
+
+    // MARK: - Wild flowers (farm)
+
+    /// Leans in to the flowers for a long sniff, then: "에… 에취!" Petals fly, the head shakes.
+    private func sniff() -> Bool {
+        guard place == .farm, let (token, working) = takeOver() else { return false }
+        for (i, petal) in crumbs.enumerated() {
+            petal.geometry?.firstMaterial?.diffuse.contents = Self.uiColor(i % 3 == 2 ? 0xFFE28A : 0xFFFFFF)
+        }
+        let stand = Self.flowerStand
+        var actions = path(from: point, to: stand, working: working, token: token)
+        actions += [
+            turn(toward: Self.flowerFacing, token: token),
+            announcement("킁킁, 꽃향기 맡는 중", token: token),
+            pose(duration: 2.8, token: token) { $0.performSniff($1) },
+            announcement("에… 에취!", token: token),
+            pose(duration: 1.0, token: token) { $0.performSniff(2.8 + $1) },
+            announcement("헤헤, 꽃가루가 간지러웠어", token: token),
+            pose(duration: 2.0, token: token) { $0.performSniff(3.8 + $1) },
+            event(token: token) { behavior in
+                behavior.neutral()
+                behavior.moveChick(to: stand)
+            },
+        ]
+        actions += finish(at: stand, working: working, token: token)
+        scene.rootNode.runAction(.sequence(actions), forKey: "piyak.life")
+        return true
+    }
+
+    /// 0–2.2 s leaning in and sniffing, eyes dreamy; 2.2–2.8 s the build-up, head back and
+    /// eyes screwed shut; 2.8 s the sneeze, a jolt forward with a puff and petals; then a
+    /// shake of the head and a rub of the beak.
+    private func performSniff(_ t: Double) {
+        neutral()
+        let lean = Self.smooth(t / 0.6) * (1 - Self.smooth((t - 2.15) / 0.35))
+        let windUp = Self.smooth((t - 2.2) / 0.5) * (1 - Self.smooth((t - 2.8) / 0.08))
+        let sneeze = t > 2.8 && t < 3.4 ? sin(.pi * (t - 2.8) / 0.6) : 0
+        let after = Self.smooth((t - 3.3) / 0.3) * (1 - Self.smooth((t - 5.5) / 0.3))
+        let sniffs = t > 0.7 && t < 2.1 ? sin(t * 19) * 0.035 : 0
+        rig["bodyRig"]?.eulerAngles.x = SCNFloat(0.3 * lean + 0.22 * sneeze - 0.06 * windUp)
+        rig["headRig"]?.eulerAngles.x = SCNFloat(0.32 * lean + sniffs - 0.3 * windUp + 0.42 * sneeze)
+        rig["bodyRig"]?.scale.y *= SCNFloat(1 + 0.04 * windUp)
+        // Wings: back for balance as it leans, flung out by the sneeze.
+        rig["wing.right"]?.eulerAngles.z += SCNFloat(0.25 * lean + 0.35 * windUp + 1.0 * sneeze)
+        rig["wing.left"]?.eulerAngles.z -= SCNFloat(0.25 * lean + 0.35 * windUp + 1.0 * sneeze)
+        // Eyes: half shut and dreamy at the scent, screwed shut for the sneeze, squinting after.
+        let dreamy = Self.smooth((t - 0.8) / 0.3) * lean
+        let shut = max(windUp, sneeze > 0 ? 1 : 0)
+        rig["eyes"]?.scale.y *= SCNFloat(max(0.12, 1 - 0.5 * dreamy - 0.88 * shut - 0.45 * after))
+        if t < 2.2 { blink(t) }
+        // After: a quick shake of the head, then the right wing rubs the beak.
+        let shake = t > 3.35 && t < 4.2 ? sin((t - 3.35) * 30) * 0.28 * (1 - (t - 3.35) / 0.85) : 0
+        rig["headRig"]?.eulerAngles.y = SCNFloat(shake)
+        let rub = Self.smooth((t - 4.1) / 0.3) * (1 - Self.smooth((t - 5.2) / 0.3))
+        rig["wing.right"]?.eulerAngles.x = SCNFloat((-1.25 + sin(t * 16) * 0.12) * rub)
+        rig["headRig"]?.eulerAngles.z = SCNFloat(-0.12 * rub + sin(t * 7) * 0.05 * after)
+        // The sneeze's puff from the beak, and petals blown off the flower.
+        let d = t - 2.85
+        for (i, puff) in steam.enumerated() where d > 0 && d < 0.7 {
+            puff.isHidden = false
+            let spread = Double(i) - 1
+            puff.position = SCNVector3(SCNFloat(spread * 0.12 * d * 2), SCNFloat(1.3 - 0.2 * d + spread * 0.04), SCNFloat(1.0 + d * 1.1))
+            let grow = SCNFloat(0.9 + d * 2.2)
+            puff.scale = SCNVector3(grow, grow, grow)
+            puff.opacity = CGFloat((1 - d / 0.7) * 0.7)
+        }
+        let flower = SIMD3<Double>(0, 0.5, Double(simd_distance(Self.flowerAt, Self.flowerStand)))
+        for (i, petal) in crumbs.enumerated() where d > 0 && d < 1.9 {
+            let a = Double(i) / Double(crumbs.count) * 2 * .pi
+            let fly = SIMD3(cos(a) * 0.55, 1.1 + sin(a * 2) * 0.3, 0.5 + sin(a) * 0.35)
+            let p = flower + fly * d + SIMD3(sin(d * 6 + a) * 0.06, -0.55 * d * d, 0)
+            petal.isHidden = false
+            petal.position = SCNVector3(SCNFloat(p.x), SCNFloat(max(0.05, p.y)), SCNFloat(p.z))
+            petal.eulerAngles = SCNVector3(SCNFloat(d * 5 + a), SCNFloat(a), SCNFloat(d * 3))
+            petal.scale = SCNVector3(3.0, 0.8, 2.2)
+            petal.opacity = CGFloat(1 - Self.smooth((d - 1.4) / 0.5))
+        }
+    }
+
+    // MARK: - Bubbles (roof)
+
+    /// When each bubble leaves the wand: four on the first blow, four on the second.
+    private static let bubbleTimes: [Double] = [0.8, 1.05, 1.3, 1.55, 2.75, 3.0, 3.25, 3.5]
+    private static let bubbleDuration: TimeInterval = 7.2
+
+    /// On the mat: the wand comes up, two long blows send bubbles drifting off and up,
+    /// and the chick watches them go, delighted.
+    private func blowBubbles() -> Bool {
+        guard place == .roof, let (token, working) = takeOver() else { return false }
+        let stand = Self.bubbleStand
+        var actions = path(from: point, to: stand, working: working, token: token)
+        let duration = Self.bubbleDuration
+        actions += [
+            turn(toward: Self.bubbleFacing, token: token),
+            announcement("후~ 비눗방울 부는 중", token: token),
+            pose(duration: 4.0, token: token) { $0.performBubbles($1, duration: duration) },
+            announcement("와, 비눗방울이 하늘로 날아가!", token: token),
+            pose(duration: duration - 4.0, token: token) { $0.performBubbles(4.0 + $1, duration: duration) },
+            event(token: token) { behavior in
+                behavior.neutral()
+                behavior.moveChick(to: stand)
+            },
+        ]
+        actions += finish(at: stand, working: working, token: token)
+        scene.rootNode.runAction(.sequence(actions), forKey: "piyak.life")
+        return true
+    }
+
+    private func performBubbles(_ t: Double, duration: Double) {
+        neutral()
+        blink(t)
+        let envelope = min(Self.smooth(t / 0.5), Self.smooth((duration - t) / 0.5))
+        let holding = Self.smooth(t / 0.45) * (1 - Self.smooth((t - 3.7) / 0.4))
+        wand.isHidden = holding < 0.05
+        wand.scale = SCNVector3(SCNFloat(holding), SCNFloat(holding), SCNFloat(holding))
+        rig["wing.right"]?.eulerAngles.x = SCNFloat(-1.15 * holding)
+        rig["wing.right"]?.eulerAngles.z -= SCNFloat(0.25 * holding)
+        // Blowing: the head leans to the ring and the chick puffs up, then lets it out.
+        var blow = 0.0
+        for (start, end) in [(0.65, 1.75), (2.6, 3.7)] where t > start && t < end {
+            blow = sin(.pi * (t - start) / (end - start))
+        }
+        rig["headRig"]?.eulerAngles.x = SCNFloat(0.06 * holding + 0.05 * blow)
+        rig["bodyRig"]?.scale.x *= SCNFloat(1 + 0.03 * blow)
+        rig["bodyRig"]?.scale.z *= SCNFloat(1 + 0.03 * blow)
+        // Between blows and after: the head follows the bubbles up and to the right.
+        let watch = max(0, 1 - blow) * (t > 1.6 ? 1 : 0) * envelope
+        rig["headRig"]?.eulerAngles.x -= SCNFloat(0.22 * watch * (0.6 + 0.4 * sin(t * 0.9)))
+        rig["headRig"]?.eulerAngles.y = SCNFloat(-0.25 * watch * sin(t * 0.7 + 0.5))
+        // Once the wand is down: delight, wings fluttering.
+        let joy = Self.smooth((t - 4.0) / 0.4) * envelope
+        let flutter = (0.9 + sin(t * 13) * 0.3) * joy
+        rig["wing.right"]?.eulerAngles.z += SCNFloat(flutter)
+        rig["wing.left"]?.eulerAngles.z -= SCNFloat(flutter)
+        rig["eyes"]?.scale.y *= SCNFloat(1 - 0.6 * joy)
+        // The bubbles, out in the world: off the wand, away from the chick and up, swaying.
+        let yaw = Double(chick.eulerAngles.y)
+        let ahead = SIMD3(sin(yaw), 0, cos(yaw)), right = SIMD3(cos(yaw), 0, -sin(yaw))
+        let ring = chick.simdConvertPosition(PiyakPlayProps.wandRing, to: nil)
+        let origin = SIMD3<Double>(Double(ring.x), Double(ring.y), Double(ring.z))
+        for (i, bubble) in bubbles.enumerated() {
+            let age = t - Self.bubbleTimes[i]
+            let life = 2.9 + Double(i % 3) * 0.35
+            guard age > 0, age < life else { continue }
+            let spread = Double(i % 4) * 0.28 - 0.42
+            let p = origin + (ahead * 0.7 + right * spread) * age + SIMD3(0, 0.45 * age, 0)
+                + right * sin(age * 2.3 + Double(i)) * 0.12
+            bubble.isHidden = false
+            bubble.simdPosition = SIMD3(Float(p.x), Float(p.y), Float(p.z))
+            // Grows off the ring, wobbles, and pops at the end of its life.
+            let popping = Self.smooth((age - life + 0.18) / 0.18)
+            let size = Self.smooth(age / 0.3) * (1 + 0.04 * sin(age * 9)) * (1 + 0.35 * popping)
+            bubble.simdScale = SIMD3(Float(size), Float(size * (1 - 0.05 * sin(age * 7))), Float(size))
+            bubble.opacity = CGFloat(1 - popping)
+        }
+    }
+
+    // MARK: - Hammock (camp)
+
+    private static let hammockNapLength: TimeInterval = 12
+
+    /// A hop up into the hammock, a nap with z's floating up while it rocks a little,
+    /// a hop down, and a big stretch.
+    private func hammockNap() -> Bool {
+        guard place == .camp, let (token, working) = takeOver() else { return false }
+        let stand = Self.hammockStand
+        let ground = SIMD3(stand.x, stage.ground(stand.x, stand.y) + 0.02, stand.y)
+        let seat = Self.hammockSeat
+        var actions = path(from: point, to: stand, working: working, token: token)
+        let nap = Self.hammockNapLength
+        actions += [
+            turn(toward: Self.hammockOut, token: token),
+            announcement("해먹으로 폴짝!", token: token),
+            event(token: token) { $0.swing?.turn(true) },
+            pose(duration: 0.85, token: token) { $0.performHop($1 / 0.85, from: ground, to: seat) },
+            announcement("해먹에서 흔들흔들 낮잠 자는 중", token: token),
+            pose(duration: nap, token: token) { $0.performHammock($1, duration: nap, seat: seat) },
+            pose(duration: 0.7, token: token) { $0.performHop($1 / 0.7, from: seat, to: ground) },
+            event(token: token) { behavior in
+                behavior.neutral()
+                behavior.moveChick(to: stand)
+            },
+        ]
+        actions += visit(PiyakOutdoorSpot(label: "아함, 잘 잤다!", x: stand.x, z: stand.y, facing: Self.hammockOut,
+                                          pose: .stretch, duration: 2.6), token: token)
+        actions.append(event(token: token) { $0.swing?.turn(false) })
+        actions += finish(at: stand, working: working, token: token)
+        scene.rootNode.runAction(.sequence(actions), forKey: "piyak.life")
+        return true
+    }
+
+    /// A hop from one point to another along an arc: crouch, spring, tuck, and land.
+    private func performHop(_ p: Double, from a: SIMD3<Float>, to b: SIMD3<Float>) {
+        neutral()
+        let f = Float(Self.smooth(p))
+        var at = a + (b - a) * f
+        at.y += Float(sin(min(1, max(0, p)) * .pi)) * 0.55
+        chick.simdPosition = at
+        // Crouches to spring, and again as it lands.
+        let crouch = (p < 0.18 ? sin(p / 0.18 * .pi) : 0) + (p > 0.82 ? sin(min(1, (p - 0.82) / 0.18) * .pi) : 0)
+        rig["bodyRig"]?.scale.y *= SCNFloat(1 - 0.12 * crouch + 0.06 * sin(p * .pi))
+        rig["wing.right"]?.eulerAngles.z += SCNFloat(1.2 * sin(p * .pi))
+        rig["wing.left"]?.eulerAngles.z -= SCNFloat(1.2 * sin(p * .pi))
+        rig["foot.left"]?.eulerAngles.x = SCNFloat(-0.4 * sin(p * .pi))
+        rig["foot.right"]?.eulerAngles.x = SCNFloat(-0.4 * sin(p * .pi))
+    }
+
+    /// Settled in the hammock: feet out, eyes shut, the head nodding as it rocks; z's rise.
+    private func performHammock(_ t: Double, duration: Double, seat: SIMD3<Float>) {
+        neutral()
+        chick.simdPosition = seat
+        let p = min(Self.smooth(t / 1.0), Self.smooth((duration - t) / 0.8))
+        let rock = sin(t * 1.7) * 0.045 * p
+        // Lies down along the hammock (a roll about its own front), rocking a little.
+        let roll = Self.hammockRoll * Float(p)
+        chick.eulerAngles.z = SCNFloat(-roll) + SCNFloat(rock)
+        rig["foot.left"]?.eulerAngles.x = SCNFloat(-0.9 * p)
+        rig["foot.right"]?.eulerAngles.x = SCNFloat(-0.9 * p)
+        rig["foot.left"]?.position.z += SCNFloat(0.18 * p)
+        rig["foot.right"]?.position.z += SCNFloat(0.18 * p)
+        rig["bodyRig"]?.eulerAngles.x = SCNFloat(-0.12 * p)
+        rig["bodyRig"]?.scale.y *= SCNFloat(1 - 0.1 * p + sin(t * 1.3) * 0.012 * p)
+        rig["headRig"]?.position.y -= SCNFloat(0.12 * p)
+        rig["headRig"]?.eulerAngles.x = SCNFloat((0.08 + max(0, sin(t * 0.9)) * 0.08) * p)
+        rig["headRig"]?.eulerAngles.z = SCNFloat(-rock * 0.6)
+        rig["wing.right"]?.eulerAngles.z += SCNFloat(0.15 * p)
+        rig["wing.left"]?.eulerAngles.z -= SCNFloat(0.15 * p)
+        let asleep = Self.smooth((t - 1.4) / 0.5) * Self.smooth((duration - 1.0 - t) / 0.4)
+        rig["eyes"]?.scale.y *= SCNFloat(1 - 0.88 * asleep)
+        if asleep < 0.5 { blink(t) }
+        // The z's rise from over the head, up and off along the hammock, in front of the
+        // leaves (they are drawn over them anyway).
+        let along = Self.hammockAlong, front = SIMD3(Self.hammockSide.x, 0, Self.hammockSide.y)
+        let head = seat + along * (1.62 * sin(roll)) + SIMD3(0, 1.62 * cos(roll), 0)
+        for (i, snore) in snores.enumerated() {
+            let q = (t * 0.3 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+            snore.isHidden = asleep < 0.05
+            let size = Float(0.28 + q * 0.22)
+            snore.simdScale = SIMD3(repeating: size)
+            let sway = Float(sin(q * 6 + Double(i)) * 0.06)
+            snore.simdPosition = head + along * (0.2 + Float(q) * 0.45 + sway) + front * 0.5
+                + SIMD3(0, Float(0.75 + q * 0.8), 0)
+            snore.opacity = CGFloat(sin(q * .pi) * asleep)
+        }
     }
 
     // MARK: - Photo (roof)
@@ -833,6 +1270,7 @@ final class PiyakOutdoorBehavior: PiyakLife {
         generation &+= 1
         let token = generation
         scene.rootNode.removeAction(forKey: "piyak.life")
+        swing?.turn(false)
         neutral()
         activeSpot = nil
         isReacting = true
@@ -853,6 +1291,7 @@ final class PiyakOutdoorBehavior: PiyakLife {
         generation &+= 1
         scene.rootNode.removeAction(forKey: "piyak.life")
         working = nil; isReacting = false; activeSpot = nil; activity = ""; resting = false
+        swing?.turn(false)
         releaseGarden()
         neutral()
         moveChick(to: stage.home)
@@ -992,6 +1431,11 @@ final class PiyakOutdoorBehavior: PiyakLife {
         produceHolder.isHidden = true
         stick.holder.isHidden = true
         puffs.forEach { $0.isHidden = true }
+        wand.isHidden = true
+        bubbles.forEach { $0.isHidden = true }
+        snores.forEach { $0.isHidden = true }
+        // Only the hammock rocks the whole chick; everything else turns it about y alone.
+        chick.eulerAngles.x = 0; chick.eulerAngles.z = 0
     }
 
     private func perform(_ spot: PiyakOutdoorSpot, elapsed t: Double) {
@@ -1137,5 +1581,53 @@ final class PiyakOutdoorBehavior: PiyakLife {
         material.diffuse.contents = uiColor(tint)
         material.lightingModel = .physicallyBased; material.roughness.contents = 0.75
         geometry.materials = [material]; return SCNNode(geometry: geometry)
+    }
+}
+
+/// Moves the outdoor camera to a set view (an eye and a point to look at) and back, easing in
+/// and out. It runs after the camera's own follow constraint and blends from that result, so
+/// the follow stays smooth underneath and nothing jumps when the camera returns.
+private final class CameraSwing {
+    private let eye: SIMD3<Float>
+    private let orientation: simd_quatf
+    private let lock = NSLock()
+    private var wanted: Float = 0
+    private var amount: Float = 0
+
+    init(eye: SIMD3<Float>, look: SIMD3<Float>) {
+        self.eye = eye
+        let back = simd_normalize(eye - look)
+        let right = simd_normalize(simd_cross(SIMD3<Float>(0, 1, 0), back))
+        let up = simd_cross(back, right)
+        orientation = simd_quatf(simd_float3x3(columns: (right, up, back)))
+    }
+
+    func turn(_ on: Bool) {
+        lock.lock(); wanted = on ? 1 : 0; lock.unlock()
+    }
+
+    var constraint: SCNTransformConstraint {
+        SCNTransformConstraint(inWorldSpace: true) { [weak self] _, transform in
+            self?.apply(transform) ?? transform
+        }
+    }
+
+    private func apply(_ transform: SCNMatrix4) -> SCNMatrix4 {
+        lock.lock()
+        amount += (wanted - amount) * 0.04
+        if abs(wanted - amount) < 0.001 { amount = wanted }
+        let a = amount
+        lock.unlock()
+        guard a > 0 else { return transform }
+        let eased = a * a * (3 - 2 * a)
+        let follow = simd_float4x4(transform)
+        let from = SIMD3(follow.columns.3.x, follow.columns.3.y, follow.columns.3.z)
+        let facing = simd_quatf(simd_float3x3(columns: (
+            SIMD3(follow.columns.0.x, follow.columns.0.y, follow.columns.0.z),
+            SIMD3(follow.columns.1.x, follow.columns.1.y, follow.columns.1.z),
+            SIMD3(follow.columns.2.x, follow.columns.2.y, follow.columns.2.z))))
+        var pose = simd_float4x4(simd_slerp(facing, orientation, eased))
+        pose.columns.3 = SIMD4(from + (eye - from) * eased, 1)
+        return SCNMatrix4(pose)
     }
 }

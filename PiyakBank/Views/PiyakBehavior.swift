@@ -197,6 +197,23 @@ final class PiyakBehavior {
         return true
     }
 
+    /// The room's bed or telescope (`layout.breakVisit`, the nap or the stargazing), picked
+    /// on the home screen (갈 곳): the chick spends `seconds` there, as on a break, and then
+    /// goes back to its walk. `false` when the room has neither, or the scene is paused.
+    @discardableResult
+    func spendBreakVisit(_ activity: PiyakActivity, for seconds: TimeInterval) -> Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        guard var visit = layout.breakVisit, visit.activity == activity,
+              var reaction = interrupt(force: true) else { return false }
+        reactionActivity = nil
+        visit.duration = seconds
+        reaction.actions += travel(from: reaction.start, to: visit.point, working: reaction.working,
+                                   label: visit.title, token: reaction.token)
+        reaction.actions += self.visit(visit, token: reaction.token)
+        finish(reaction, at: visit.point)
+        return true
+    }
+
     private struct Reaction {
         let working: Bool
         let token: UInt64

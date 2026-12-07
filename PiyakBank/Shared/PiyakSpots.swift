@@ -6,9 +6,13 @@ struct PiyakSpot: Identifiable, Equatable, Sendable {
     enum Kind: String, CaseIterable, Sendable {
         /// The rooms: the big furniture, the floor prop, the wall and the rug under the chick.
         case furniture, floorProp, wall, rug
-        /// The street's snack cart and clothes shop, the farm plot, the roof's photo spot,
-        /// the camp fire, and each outdoor place's own prop spot.
-        case snackStall, outfitShop, garden, photo, campfire, placeProp
+        /// The bedroom's bed and the attic's telescope, where the chick can be sent any time,
+        /// not only on a break.
+        case bed, telescope
+        /// The street's snack cart, vending machine and clothes shop, the farm plot and wild
+        /// flowers, the roof's photo spot and mat, the camp fire and hammock, and each outdoor
+        /// place's own prop spot.
+        case snackStall, vending, outfitShop, garden, flowers, photo, bubbles, campfire, hammock, placeProp
     }
 
     let kind: Kind
@@ -28,10 +32,12 @@ enum PiyakSpots {
     /// The spots of a place (`PiyakPlace` raw value), in the order the list shows them.
     static func spots(for place: String) -> [PiyakSpot] {
         switch place {
-        case "street": [snackStall, outfitShop, prop("street")]
-        case "farm": [garden, prop("farm")]
-        case "roof": [photo, prop("roof")]
-        case "camp": [campfire, prop("camp")]
+        case "street": [snackStall, vending, outfitShop, prop("street")]
+        case "farm": [garden, flowers, prop("farm")]
+        case "roof": [photo, bubbles, prop("roof")]
+        case "camp": [campfire, hammock, prop("camp")]
+        case "bedroom": [bed] + room
+        case "attic": [telescope] + room
         default: room
         }
     }
@@ -65,6 +71,24 @@ enum PiyakSpots {
     private static let campfire = PiyakSpot(
         kind: .campfire, title: "모닥불", caption: "마시멜로를 구워 먹어요",
         symbol: "flame.fill", arrival: "모닥불 앞에 왔어!", slots: [])
+    private static let vending = PiyakSpot(
+        kind: .vending, title: "자판기", caption: "음료를 사 주면 그 자리에서 마셔요",
+        symbol: "cup.and.saucer.fill", arrival: "자판기 앞에 왔어! 뭐 마실까?", slots: [])
+    private static let flowers = PiyakSpot(
+        kind: .flowers, title: "들꽃", caption: "길가에 핀 꽃향기를 맡아요",
+        symbol: "camera.macro", arrival: "와, 꽃이 활짝 폈어!", slots: [])
+    private static let bubbles = PiyakSpot(
+        kind: .bubbles, title: "매트 위", caption: "노을 쪽으로 비눗방울을 불어요",
+        symbol: "bubbles.and.sparkles.fill", arrival: "비눗방울 불어 볼까?", slots: [])
+    private static let hammock = PiyakSpot(
+        kind: .hammock, title: "해먹", caption: "해먹에 폭 들어가 낮잠을 자요",
+        symbol: "moon.zzz.fill", arrival: "해먹에서 쉬어 볼까?", slots: [])
+    private static let bed = PiyakSpot(
+        kind: .bed, title: "침대", caption: "포근한 침대에서 낮잠을 자요",
+        symbol: "bed.double.fill", arrival: "잠깐 눈 좀 붙일까?", slots: [])
+    private static let telescope = PiyakSpot(
+        kind: .telescope, title: "망원경", caption: "둥근 창 너머 별을 봐요",
+        symbol: "sparkles", arrival: "오늘은 어떤 별이 보일까?", slots: [])
 
     /// An outdoor place's own prop spot; its prop is only seen there.
     private static func prop(_ place: String) -> PiyakSpot {
@@ -97,6 +121,9 @@ extension PiyakRoomLayout {
         case .floorProp: (prop.visit, prop.point)
         case .wall: (wallVisit, abs(wall.yaw) > 0.1 ? .init(x: -2.4, z: wall.z) : .init(x: wall.x, z: -1.9))
         case .rug: (PiyakActivityPlan.home, .init(x: PiyakActivityPlan.home.x + 0.6, z: 6))
+        // Beside the bed or at the eyepiece: where a break is spent in this room.
+        case .bed where breakVisit?.activity == .rest, .telescope where breakVisit?.activity == .stargaze:
+            breakVisit.map { ($0.point, $0.facing) }
         default: nil
         }
     }

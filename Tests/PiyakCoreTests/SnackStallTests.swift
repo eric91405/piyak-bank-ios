@@ -79,3 +79,18 @@ import Testing
     #expect(Set(SnackStall.menu.map(\.id)).count == SnackStall.menu.count)
     #expect(SnackStall.menu.allSatisfy { $0.price > 0 && $0.price <= 300 })
 }
+
+@Test @MainActor func vendingMachineDrinksAreBoughtLikeSnacksAndJoinTheTasteBook() throws {
+    let (container, store) = try makeStore(points: 500)
+    defer { withExtendedLifetime(container) {} }
+    let milk = try store.buySnack("banana_milk")
+    #expect(milk.isDrink && milk.name == "바나나 우유")
+    try store.buySnack("cider")
+    #expect(try store.balance() == 500 - 120 - 100)
+    #expect(try store.snacksEaten() == ["banana_milk": 1, "cider": 1])
+    // The cart sells food and the machine drinks; the taste book has both, each once.
+    #expect(SnackStall.menu.allSatisfy { !$0.isDrink } && SnackStall.drinks.allSatisfy(\.isDrink))
+    #expect(SnackStall.all.count == SnackStall.menu.count + SnackStall.drinks.count)
+    #expect(Set(SnackStall.all.map(\.id)).count == SnackStall.all.count)
+    #expect(SnackStall.drinks.allSatisfy { $0.price > 0 && $0.price <= 300 && !$0.line.isEmpty })
+}

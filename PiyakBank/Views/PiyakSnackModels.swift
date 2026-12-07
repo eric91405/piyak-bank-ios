@@ -1,17 +1,22 @@
 import SceneKit
 import UIKit
 
-/// The street stall's snacks, built from SceneKit shapes like everything else in the app.
+/// The street's snacks and vending machine drinks, built from SceneKit shapes like everything else in the app.
 /// Each model is centred on its origin, about a third of a unit tall, and shows its
 /// best side to +z: the chick holds it out toward the viewer while eating.
 /// Kept apart from the fingerprinted scene sources so item previews need no regeneration.
 enum PiyakSnackModel {
     struct Look {
-        /// Bits that fall off at each bite.
+        /// Bits that fall off at each bite; for a can, the fizz that rises as it is drunk.
         let crumb: UInt
         /// Hot snacks give off a little steam while held.
         let steams: Bool
+        /// A drink, and how it is had.
+        var drink: Drink? = nil
     }
+
+    /// Sipped through a straw (cartons), or tipped up to the beak (cans).
+    enum Drink { case straw, can }
 
     static func look(_ id: String) -> Look {
         switch id {
@@ -21,6 +26,9 @@ enum PiyakSnackModel {
         case "eomuk": Look(crumb: 0xF2D3A2, steams: true)
         case "goguma": Look(crumb: 0xFFC94A, steams: true)
         case "tteokbokki": Look(crumb: 0xE8503A, steams: false)
+        case "banana_milk", "strawberry_milk": Look(crumb: 0xFFFFFF, steams: false, drink: .straw)
+        case "cider": Look(crumb: 0xE4F8FF, steams: false, drink: .can)
+        case "sikhye": Look(crumb: 0xFFF6E2, steams: false, drink: .can)
         default: Look(crumb: 0xE0A04E, steams: false)
         }
     }
@@ -34,6 +42,10 @@ enum PiyakSnackModel {
         case "eomuk": eomuk(root)
         case "goguma": goguma(root)
         case "tteokbokki": tteokbokki(root)
+        case "banana_milk": carton(root, tint: 0xFFD95A, fruit: 0xF2C230, straw: 0x7FB2EC)
+        case "strawberry_milk": carton(root, tint: 0xFFA9C4, fruit: 0xE8506A, straw: 0xFFFFFF)
+        case "cider": can(root, tint: 0x7FD68B, band: 0xFFFFFF, dots: 0x9FE3F2)
+        case "sikhye": can(root, tint: 0xF2D9A6, band: 0xA4643C, dots: 0xFFFDF4)
         default: bungeoppang(root)
         }
         return root
@@ -115,6 +127,39 @@ enum PiyakSnackModel {
         }
         let pick = cylinder(0.006, 0.2, 0xD9B27C); pick.simdEulerAngles.z = -0.35
         add(pick, root, 0.05, 0.1, 0.02)
+    }
+
+    // MARK: - Drinks
+
+    /// A milk carton with a gable top, a white label with a round fruit mark, and a straw
+    /// leaning back toward whoever holds it (-z), so its tip meets the beak.
+    private static func carton(_ root: SCNNode, tint: UInt, fruit: UInt, straw: UInt) {
+        add(node(SCNBox(width: 0.16, height: 0.2, length: 0.12, chamferRadius: 0.018), tint), root, 0, -0.04, 0)
+        add(node(SCNBox(width: 0.166, height: 0.08, length: 0.126, chamferRadius: 0.012), 0xFFFFFF), root, 0, -0.05, 0)
+        add(ellipsoid(0.032, 0.032, 0.008, fruit), root, 0, -0.05, 0.064)
+        for side: Float in [-1, 1] {
+            let panel = node(SCNBox(width: 0.158, height: 0.012, length: 0.088, chamferRadius: 0.004), tint)
+            panel.simdEulerAngles.x = side * 0.72
+            add(panel, root, 0, 0.088, side * 0.03)
+        }
+        add(node(SCNBox(width: 0.158, height: 0.03, length: 0.014, chamferRadius: 0.004), tint), root, 0, 0.12, 0)
+        let tube = cylinder(0.011, 0.17, straw)
+        tube.simdEulerAngles.x = -0.35
+        add(tube, root, 0, 0.17, -0.03)
+    }
+
+    /// A drink can: a coloured body, a label band with dots, a silver lid, rim and tab.
+    private static func can(_ root: SCNNode, tint: UInt, band: UInt, dots: UInt) {
+        add(cylinder(0.075, 0.23, tint), root, 0, -0.005, 0)
+        add(cylinder(0.0765, 0.075, band), root, 0, -0.02, 0)
+        for k in 0..<5 {
+            let a = Float(k) / 5 * 1.6 - 0.8
+            add(sphere(0.011, dots), root, sin(a) * 0.077, -0.02 + Float(k % 2) * 0.02 - 0.01, cos(a) * 0.077)
+        }
+        add(cylinder(0.066, 0.014, 0xD8DEE6), root, 0, 0.114, 0)
+        add(node(SCNTorus(ringRadius: 0.067, pipeRadius: 0.007), 0xC4CBD4), root, 0, 0.12, 0)
+        add(node(SCNTorus(ringRadius: 0.068, pipeRadius: 0.006), 0xC4CBD4), root, 0, -0.12, 0)
+        add(node(SCNBox(width: 0.03, height: 0.005, length: 0.045, chamferRadius: 0.002), 0xB3BBC6), root, 0, 0.124, 0.022)
     }
 
     // MARK: - Pictures for menus and books

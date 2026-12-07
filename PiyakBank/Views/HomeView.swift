@@ -23,7 +23,8 @@ struct HomeView: View {
     @AppStorage(PiyakPlace.expandedKey) private var expanded = false
     @State private var showPlaces = false
     @State private var showTalk = false
-    @State private var showStall = false
+    /// The street's snack cart or vending machine, while its sheet is up.
+    @State private var stand: SnackStand?
     @State private var showGarden = false
     /// 갈 곳: the list of the place's spots, the walk to the one picked, and what opens there.
     @State private var showSpots = false
@@ -131,8 +132,8 @@ struct HomeView: View {
             .sheet(isPresented: $showTalk) {
                 PiyakTalkSheet(onSend: send)
             }
-            .sheet(isPresented: $showStall) {
-                SnackStallSheet { choice in
+            .sheet(item: $stand) { stand in
+                SnackStallSheet(stand: stand) { choice in
                     let bought = try session.economy.buySnack(choice.id)
                     // The sheet closes next, and the chick eats as the place comes back into view.
                     act(.eat(bought))
@@ -378,7 +379,7 @@ Button { router.tab = .decorate } label: {
             // The farm plot grows with work, so the farm checks it twice a minute during a shift.
             TimelineView(.periodic(from: .now, by: place == .farm && running ? 30 : 3_600)) { context in
                 CharacterComposite(isWorking: running && !paused,
-                                   animateLife: !showWage && reward == nil && !confirmStop && !showPlaces && !showStall && !showGarden
+                                   animateLife: !showWage && reward == nil && !confirmStop && !showPlaces && stand == nil && !showGarden
                                        && spotShop == nil
                                        && photo == nil,
                                    interactionID: interactionID, onInteract: playWithPiyak, talk: talk,
@@ -573,10 +574,16 @@ Button { router.tab = .decorate } label: {
     private func arrived(_ request: SpotRequest) {
         guard !request.admire, PiyakSpots.spot(request.spot.kind, in: place.rawValue) == request.spot else { return }
         switch request.spot.kind {
-        case .snackStall: showStall = true
+        case .snackStall: stand = .cart
+        case .vending: stand = .vending
         case .garden: showGarden = true
         case .photo: takePhoto()
         case .campfire: act(.roast)
+        case .flowers: act(.sniff)
+        case .bubbles: act(.bubbles)
+        case .hammock: act(.hammock)
+        case .bed: act(.nap)
+        case .telescope: act(.stargaze)
         case .furniture, .floorProp, .wall, .rug, .outfitShop, .placeProp: spotShop = request.spot
         }
     }

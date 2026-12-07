@@ -55,9 +55,9 @@ struct SpotPicker: View {
     static func tint(_ kind: PiyakSpot.Kind) -> Color {
         switch kind {
         case .snackStall, .campfire, .floorProp: PB.C.peach
-        case .outfitShop, .photo, .wall: PB.C.lilac
+        case .outfitShop, .photo, .wall, .flowers, .hammock, .bed, .telescope: PB.C.lilac
         case .garden, .furniture, .placeProp: PB.C.mint
-        case .rug: PB.C.brandYellow
+        case .rug, .vending, .bubbles: PB.C.brandYellow
         }
     }
 }

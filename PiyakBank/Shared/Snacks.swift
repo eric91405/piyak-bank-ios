@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// 상점가 골목 간식 노점의 메뉴 하나. 사면 삐약이가 바로 먹는다.
+/// 상점가 골목의 간식 수레나 자판기에서 파는 것 하나. 사면 삐약이가 바로 먹거나 마신다.
 struct Snack: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
@@ -10,6 +10,8 @@ struct Snack: Identifiable, Equatable, Sendable {
     let blurb: String
     /// 먹으면서 하는 말. `PiyakTalk`처럼 정해 둔 문장만 쓴다.
     let line: String
+    /// 자판기 음료. 먹는 대신 마시고, 맛 도감에는 간식과 함께 남는다.
+    var isDrink = false
 }
 
 /// 간식은 원장에 `snack.<id>` 구매 기록으로만 남는다. 아이템 카탈로그·도감과 별개이고,
@@ -27,7 +29,22 @@ enum SnackStall {
         Snack(id: "tteokbokki", name: "떡볶이", price: 250, blurb: "살짝 매콤한 컵 떡볶이", line: "떡볶이 냠냠, 살짝 매콤해!"),
     ]
 
-    static func snack(_ id: String) -> Snack? { menu.first { $0.id == id } }
+    /// 골목 자판기의 음료. 원장에는 간식과 같은 `snack.<id>`로 남는다.
+    static let drinks: [Snack] = [
+        Snack(id: "banana_milk", name: "바나나 우유", price: 120, blurb: "달콤하고 부드러운 노란 우유",
+              line: "바나나 우유 쪼옥, 달콤해!", isDrink: true),
+        Snack(id: "strawberry_milk", name: "딸기 우유", price: 120, blurb: "분홍빛 새콤달콤 우유",
+              line: "딸기 우유 쪼옥, 새콤달콤해!", isDrink: true),
+        Snack(id: "cider", name: "사이다", price: 100, blurb: "톡 쏘는 시원한 탄산",
+              line: "사이다 꿀꺽, 톡톡 시원해!", isDrink: true),
+        Snack(id: "sikhye", name: "식혜", price: 150, blurb: "밥알이 동동 뜨는 달달한 식혜",
+              line: "식혜 꿀꺽, 밥알이 동동!", isDrink: true),
+    ]
+
+    /// 맛 도감에 오르는 모든 것: 수레 간식, 그다음 자판기 음료.
+    static let all = menu + drinks
+
+    static func snack(_ id: String) -> Snack? { all.first { $0.id == id } }
 
     /// 간식별로 먹은 횟수(맛 도감). 메뉴에서 빠진 간식의 기록도 그대로 센다.
     static func eaten(in ledger: [PointTransaction]) -> [String: Int] {

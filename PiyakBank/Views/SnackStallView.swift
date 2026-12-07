@@ -1,14 +1,34 @@
 import SwiftUI
 import SwiftData
 
-/// 상점가 골목의 간식 수레(갈 곳 → 간식 수레). 하나 골라 포인트로 사 주면 시트가 닫히고 삐약이가 바로 먹는다.
+/// 상점가 골목에서 간식이나 음료를 파는 곳: 간식 수레와 자판기.
+enum SnackStand: String, Identifiable {
+    case cart, vending
+
+    var id: String { rawValue }
+    var title: String { self == .cart ? "간식 수레" : "자판기" }
+    var items: [Snack] { self == .cart ? SnackStall.menu : SnackStall.drinks }
+    var note: String {
+        self == .cart ? "간식은 사자마자 삐약이가 먹어요. 포인트만 쓰고 레벨은 그대로예요. 먹어 본 간식은 도감의 ‘맛 도감’에 남아요."
+                      : "음료는 사자마자 삐약이가 마셔요. 포인트만 쓰고 레벨은 그대로예요. 마셔 본 음료도 도감의 ‘맛 도감’에 남아요."
+    }
+}
+
+/// 상점가 골목의 간식 수레나 자판기(갈 곳 → 간식 수레·자판기). 하나 골라 포인트로 사 주면
+/// 시트가 닫히고 삐약이가 바로 먹거나 마신다.
 struct SnackStallSheet: View {
     @Query private var transactions: [PointTransaction]
     @Environment(\.dismiss) private var dismiss
+    let stand: SnackStand
     /// Buys and serves the snack; throws when it could not be saved.
     let buy: (Snack) throws -> Void
-    @State private var selected = SnackStall.menu.first?.id
+    @State private var selected: String?
     @State private var notice: String?
+
+    init(stand: SnackStand, buy: @escaping (Snack) throws -> Void) {
+        self.stand = stand; self.buy = buy
+        _selected = State(initialValue: stand.items.first?.id)
+    }
 
     private var balance: Int { transactions.filter { $0.kind != .legacy }.reduce(0) { $0 + $1.amount } }
     private var selectedSnack: Snack? { selected.flatMap(SnackStall.snack) }
@@ -19,8 +39,8 @@ struct SnackStallSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(alignment: .center, spacing: 10) {
-                        let tasted = SnackStall.menu.filter { (eaten[$0.id] ?? 0) > 0 }.count
-                        Label("맛 도감 \(tasted) / \(SnackStall.menu.count)", systemImage: "fork.knife")
+                        let tasted = SnackStall.all.filter { (eaten[$0.id] ?? 0) > 0 }.count
+                        Label("맛 도감 \(tasted) / \(SnackStall.all.count)", systemImage: "fork.knife")
                             .font(PB.F.display(15, relativeTo: .subheadline)).foregroundStyle(PB.C.ink)
                             .padding(.horizontal, 12).padding(.vertical, 8)
                             .sticker(PB.C.lilac, radius: 999, depth: 2)
@@ -28,24 +48,24 @@ struct SnackStallSheet: View {
                         PointBadge(amount: balance)
                     }
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                        ForEach(SnackStall.menu) { snack in
+                        ForEach(stand.items) { snack in
                             card(snack, count: eaten[snack.id] ?? 0)
                         }
                     }
-                    Text("간식은 사자마자 삐약이가 먹어요. 포인트만 쓰고 레벨은 그대로예요. 먹어 본 간식은 도감의 ‘맛 도감’에 남아요.")
+                    Text(stand.note)
                         .font(.caption).foregroundStyle(PB.C.secondary)
                 }
                 .padding(20).frame(maxWidth: 640).frame(maxWidth: .infinity)
             }
             .background(PB.C.bg.ignoresSafeArea())
-            .navigationTitle("간식 수레").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(stand.title).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
             .safeAreaInset(edge: .bottom, spacing: 0) { buyBar }
             .alert("사지 못했어요", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
                 Button("확인") { notice = nil }
             } message: { Text(notice ?? "") }
         }
-        // The chick waits at the cart above the sheet.
+        // The chick waits at the cart or the machine above the sheet.
         .presentationDetents([.medium, .large])
     }
 
@@ -66,7 +86,7 @@ struct SnackStallSheet: View {
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .sticker(isSelected ? .white : PB.C.brandYellow, radius: 999, depth: 0, line: 2)
                     Spacer(minLength: 2)
-                    Text(count == 0 ? "처음이에요" : "\(count)번 먹음").font(.caption2.bold())
+                    Text(count == 0 ? "처음이에요" : "\(count)번 \(snack.isDrink ? "마심" : "먹음")").font(.caption2.bold())
                         .foregroundStyle(count == 0 ? PB.C.accent : isSelected ? PB.C.ink.opacity(0.7) : PB.C.secondary)
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
@@ -79,7 +99,8 @@ struct SnackStallSheet: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(snack.name), \(snack.price.points). \(snack.blurb)")
-        .accessibilityValue(count == 0 ? "아직 안 먹어 봤어요" : "\(count)번 먹었어요")
+        .accessibilityValue(count == 0 ? (snack.isDrink ? "아직 안 마셔 봤어요" : "아직 안 먹어 봤어요")
+                                       : "\(count)번 \(snack.isDrink ? "마셨어요" : "먹었어요")")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 

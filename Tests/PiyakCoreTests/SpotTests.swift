@@ -21,12 +21,20 @@ private let places = ["room", "bedroom", "attic", "street", "farm", "roof", "cam
     // Every room slot is sold at one of the room's spots, and nowhere twice.
     let roomSlots = PiyakSpots.spots(for: "room").flatMap(\.slots)
     #expect(Set(roomSlots) == Set(DecorSlot.allCases.filter(\.isRoom)) && roomSlots.count == Set(roomSlots).count)
-    #expect(PiyakSpots.spots(for: "bedroom") == PiyakSpots.spots(for: "room"))
+    // The bedroom and the attic add their bed and telescope to the room's spots.
+    #expect(PiyakSpots.spots(for: "bedroom").map(\.kind) == [.bed] + PiyakSpots.spots(for: "room").map(\.kind))
+    #expect(PiyakSpots.spots(for: "attic").map(\.kind) == [.telescope] + PiyakSpots.spots(for: "room").map(\.kind))
+    #expect(PiyakSpots.spot(.bed, in: "room") == nil && PiyakSpots.spot(.telescope, in: "bedroom") == nil)
     // Outfits are sold at the street's clothes shop; snacks, seeds and photos have their own spots.
     #expect(PiyakSpots.spot(.outfitShop, in: "street")?.slots == [.bodyFront, .headTop, .eyes, .neck])
     #expect(PiyakSpots.spot(.snackStall, in: "street")?.slots.isEmpty == true)
     #expect(PiyakSpots.spot(.garden, in: "farm") != nil && PiyakSpots.spot(.photo, in: "roof") != nil)
     #expect(PiyakSpots.spot(.campfire, in: "camp") != nil && PiyakSpots.spot(.snackStall, in: "camp") == nil)
+    // One more thing to do at each outdoor place, and nothing for sale there but drinks.
+    for (kind, place) in [(PiyakSpot.Kind.vending, "street"), (.flowers, "farm"), (.bubbles, "roof"), (.hammock, "camp")] {
+        #expect(PiyakSpots.spot(kind, in: place)?.slots.isEmpty == true, "\(kind) at \(place)")
+        #expect(places.filter { PiyakSpots.spot(kind, in: $0) != nil } == [place])
+    }
 }
 
 @Test func theWalkLabelUsesTheRightParticle() {
@@ -36,6 +44,10 @@ private let places = ["room", "bedroom", "attic", "street", "farm", "roof", "cam
     #expect(PiyakSpots.spot(.furniture, in: "room")?.walkLabel == "큰 가구 자리로 가는 중")
     #expect(PiyakSpots.spot(.wall, in: "room")?.walkLabel == "벽 앞으로 가는 중")
     #expect(PiyakSpots.spot(.campfire, in: "camp")?.walkLabel == "모닥불로 가는 중")
+    #expect(PiyakSpots.spot(.vending, in: "street")?.walkLabel == "자판기로 가는 중")
+    #expect(PiyakSpots.spot(.flowers, in: "farm")?.walkLabel == "들꽃으로 가는 중")
+    #expect(PiyakSpots.spot(.hammock, in: "camp")?.walkLabel == "해먹으로 가는 중")
+    #expect(PiyakSpots.spot(.bed, in: "bedroom")?.walkLabel == "침대로 가는 중")
     #expect(PiyakSpots.josa("마을", "으로", "로") == "로")
 }
 
@@ -47,6 +59,12 @@ private let places = ["room", "bedroom", "attic", "street", "farm", "roof", "cam
             #expect(prop?.point == layout.prop.visit && prop?.facing == layout.prop.point)
             #expect(layout.stand(at: .rug)?.point == PiyakActivityPlan.home)
             #expect(layout.stand(at: .snackStall) == nil)
+            // The bed and the telescope are where the room's break is spent, and only there.
+            let bed = layout.stand(at: .bed), telescope = layout.stand(at: .telescope)
+            #expect((bed != nil) == (room == "bedroom") && (telescope != nil) == (room == "attic"))
+            if let stand = bed ?? telescope {
+                #expect(stand.point == layout.breakVisit?.point && stand.facing == layout.breakVisit?.facing)
+            }
             // The wall spot looks at the wall decoration, from in front of it.
             guard let wall = layout.stand(at: .wall) else { Issue.record("\(room).\(layout.id) has no wall spot"); continue }
             if abs(layout.wall.yaw) > 0.1 {
