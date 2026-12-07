@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// 상점가 골목의 간식 노점. 하나 골라 포인트로 사 주면 시트가 닫히고 삐약이가 바로 먹는다.
+/// 상점가 골목의 간식 수레(갈 곳 → 간식 수레). 하나 골라 포인트로 사 주면 시트가 닫히고 삐약이가 바로 먹는다.
 struct SnackStallSheet: View {
     @Query private var transactions: [PointTransaction]
     @Environment(\.dismiss) private var dismiss
@@ -38,14 +38,15 @@ struct SnackStallSheet: View {
                 .padding(20).frame(maxWidth: 640).frame(maxWidth: .infinity)
             }
             .background(PB.C.bg.ignoresSafeArea())
-            .navigationTitle("골목 간식 노점").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("간식 수레").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
             .safeAreaInset(edge: .bottom, spacing: 0) { buyBar }
             .alert("사지 못했어요", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
                 Button("확인") { notice = nil }
             } message: { Text(notice ?? "") }
         }
-        .presentationDetents([.large])
+        // The chick waits at the cart above the sheet.
+        .presentationDetents([.medium, .large])
     }
 
     private func card(_ snack: Snack, count: Int) -> some View {
@@ -53,7 +54,8 @@ struct SnackStallSheet: View {
         return Button { selected = snack.id } label: {
             VStack(spacing: 6) {
                 SnackPicture(id: snack.id).frame(height: 84)
-                Text(snack.name).font(PB.F.display(17, relativeTo: .headline)).foregroundStyle(PB.C.ink)
+                Text(snack.name).font(PB.F.display(17, relativeTo: .headline))
+                    .foregroundStyle(isSelected ? PB.C.ink : PB.C.textBrown)
                 Text(snack.blurb).font(.caption2.weight(.medium))
                     .foregroundStyle(isSelected ? PB.C.ink.opacity(0.75) : PB.C.secondary)
                     .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
@@ -65,7 +67,7 @@ struct SnackStallSheet: View {
                         .sticker(isSelected ? .white : PB.C.brandYellow, radius: 999, depth: 0, line: 2)
                     Spacer(minLength: 2)
                     Text(count == 0 ? "처음이에요" : "\(count)번 먹음").font(.caption2.bold())
-                        .foregroundStyle(count == 0 ? PB.C.accent : PB.C.ink.opacity(0.7))
+                        .foregroundStyle(count == 0 ? PB.C.accent : isSelected ? PB.C.ink.opacity(0.7) : PB.C.secondary)
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
             }

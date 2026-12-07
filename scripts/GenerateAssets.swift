@@ -11,7 +11,7 @@ import CryptoKit
 /// /tmp/piyak-assets <repository path>
 
 /// Stand-in for the app's `PiyakPlace` (that file needs SwiftUI and the design tokens).
-enum PiyakPlace: String { case room, street, farm, roof, camp }
+enum PiyakPlace: String { case room, bedroom, attic, street, farm, roof, camp }
 
 @main
 struct GenerateAssets {

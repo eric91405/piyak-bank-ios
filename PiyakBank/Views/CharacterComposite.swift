@@ -31,10 +31,14 @@ struct CharacterComposite: View {
     /// A new value asks for a photo (roof). `onPhoto` gets the picture, or nil if none could be taken.
     var photoID = 0
     var onPhoto: (UIImage?) -> Void = { _ in }
+    /// A spot picked on the home screen (갈 곳): the chick walks there, then `onArrive` opens it.
+    var spotRequest: SpotRequest?
+    var onArrive: (SpotRequest) -> Void = { _ in }
     var onActivity: (String) -> Void = { _ in }
     /// Set by the home screen. `nil` keeps the classic room framing used elsewhere.
     var place: PiyakPlace?
     var expanded = false
+    @AppStorage(PiyakRooms.storageKey) private var roomLayouts = ""
     @State private var visible = false
     @State private var intersectsScreen = true
     @State private var powerLimited = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -54,6 +58,7 @@ struct CharacterComposite: View {
         }
         let wearing = names.isEmpty ? "기본 차림이에요" : "\(names.joined(separator: ", "))을 착용했어요"
         if let place, place.isOutdoor { return "\(place.title)의 삐약이. \(wearing)" }
+        if showRoom, let place, place != .room { return "삐약이의 \(place.title). \(wearing)" }
         return showRoom ? "삐약이의 방. \(wearing)" : "삐약이. \(wearing)"
     }
     private var shouldAnimate: Bool {
@@ -99,7 +104,10 @@ struct CharacterComposite: View {
                        inspectionZoom: inspectionZoom, inspectionResetID: inspectionResetID,
                        interactionID: interactionID, onInteract: onInteract, talk: talk, placeAction: placeAction,
                        garden: garden, onBreak: onBreak, photoID: photoID, onPhoto: onPhoto,
-                       onActivity: onActivity, place: showRoom ? place : nil, expanded: expanded,
+                       spotRequest: spotRequest, onArrive: onArrive,
+                       onActivity: onActivity, place: showRoom ? place : nil,
+                       layout: PiyakRooms.layout(for: place?.isIndoor == true ? place?.rawValue ?? "room" : "room", stored: roomLayouts),
+                       expanded: expanded,
                        debugPlaybackGate: debugPlaybackGate, playbackPauseReason: playbackPauseReason)
             // A SceneKit view exposes nothing useful to VoiceOver on its own, so the
             // room is described as a single element instead of being skipped entirely.
@@ -165,8 +173,12 @@ struct PiyakSceneView: UIViewRepresentable {
     var onBreak = false
     var photoID = 0
     var onPhoto: (UIImage?) -> Void = { _ in }
+    var spotRequest: SpotRequest?
+    var onArrive: (SpotRequest) -> Void = { _ in }
     var onActivity: (String) -> Void = { _ in }
     var place: PiyakPlace?
+    /// Which room and where its furniture stands; the classic room unless the place is another room.
+    var layout: PiyakRoomLayout = .standard
     var expanded = false
     var debugPlaybackGate: String?
     var playbackPauseReason: String?
@@ -193,6 +205,9 @@ struct PiyakSceneView: UIViewRepresentable {
         var lastPlaceActionID: Int?
         var lastPhotoID: Int?
         var onPhoto: (UIImage?) -> Void = { _ in }
+        var spotSynced = false
+        var lastSpotID: Int?
+        var onArrive: (SpotRequest) -> Void = { _ in }
         private var characterTap: UITapGestureRecognizer?
         private(set) var inspectionEnabled = false
         private weak var inspectionView: SCNView?
@@ -412,11 +427,12 @@ struct PiyakSceneView: UIViewRepresentable {
         coordinator.onActivity = onActivity
         coordinator.onInteract = onInteract
         coordinator.onPhoto = onPhoto
+        coordinator.onArrive = onArrive
         let pauseReasonChanged = coordinator.playbackPauseReason != playbackPauseReason
         let resumed = animated && !coordinator.wasAnimating
         coordinator.playbackPauseReason = playbackPauseReason
         let key = equipped.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ";")
-            + "\(icon)" + (place?.rawValue ?? "")
+            + "\(icon)" + (place?.rawValue ?? "") + layout.room + layout.id
         let sceneChanged = key != coordinator.key
         if sceneChanged {
             context.coordinator.key = key
@@ -426,6 +442,9 @@ struct PiyakSceneView: UIViewRepresentable {
             coordinator.outdoorCamera = nil; coordinator.roomFraming = nil
             let stage = icon ? nil : place.flatMap { $0.isOutdoor ? PiyakOutdoorScene.make(place: $0, equipped: equipped) : nil }
             view.scene = stage?.scene ?? PiyakScene.make(equipped: equipped, animated: false, icon: icon)
+            if stage == nil, !icon, let scene = view.scene {
+                PiyakRoomShell.apply(to: scene, layout: layout, theme: equipped["bg"])
+            }
             view.pointOfView = view.scene?.rootNode.childNodes.first { $0.camera != nil }
             coordinator.captureInspectionCamera(in: view)
             if let stage {
@@ -441,7 +460,7 @@ struct PiyakSceneView: UIViewRepresentable {
                     }
                 }
             } else if let scene = view.scene, !icon {
-                coordinator.behavior = PiyakBehavior(scene: scene, equipped: equipped) { [weak coordinator] label in
+                coordinator.behavior = PiyakBehavior(scene: scene, equipped: equipped, layout: layout) { [weak coordinator] label in
                     Task { @MainActor [weak coordinator] in
                         guard let coordinator, !coordinator.invalidated, coordinator.sceneGeneration == generation,
                               coordinator.wasAnimating, coordinator.playbackPauseReason == nil,
@@ -459,7 +478,7 @@ struct PiyakSceneView: UIViewRepresentable {
         if let camera = coordinator.outdoorCamera {
             camera.setExpanded(expanded, animated: animated && renderingEnabled && !sceneChanged)
             if !animated { view.setNeedsDisplay() }
-        } else if place == .room, !icon, coordinator.roomFraming != expanded,
+        } else if place?.isIndoor == true, !icon, coordinator.roomFraming != expanded,
                   let camera = view.pointOfView?.camera {
             let first = coordinator.roomFraming == nil
             coordinator.roomFraming = expanded
@@ -571,6 +590,28 @@ struct PiyakSceneView: UIViewRepresentable {
                 }
             }
         }
+        if !coordinator.spotSynced || coordinator.lastSpotID != spotRequest?.id {
+            let hasPreviousValue = coordinator.spotSynced
+            coordinator.spotSynced = true
+            coordinator.lastSpotID = spotRequest?.id
+            if hasPreviousValue, let request = spotRequest {
+                let generation = coordinator.sceneGeneration
+                let arrive = { [weak coordinator] in
+                    DispatchQueue.main.async {
+                        guard let coordinator, !coordinator.invalidated, coordinator.sceneGeneration == generation,
+                              coordinator.lastSpotID == request.id else { return }
+                        coordinator.onArrive(request)
+                    }
+                }
+                if animated, coordinator.behavior?.go(to: request.spot, admire: request.admire, arrived: arrive) == true {
+                    SCNTransaction.flush()
+                    view.setNeedsDisplay()
+                } else if !request.admire {
+                    // Paused (Reduce Motion, low power): the spot opens at once.
+                    arrive()
+                }
+            }
+        }
         // After the action, so a seed or a harvest is held until the chick gets to the plot.
         if let behavior = coordinator.behavior {
             behavior.showGarden(garden)
@@ -639,6 +680,14 @@ struct PiyakSceneView: UIViewRepresentable {
         coordinator.wasAnimating = false
         view.rendersContinuously = false; view.isPlaying = false; view.scene = nil
     }
+}
+
+/// A spot picked on the home screen (갈 곳), for the scene to walk to once. A new `id` goes again.
+struct SpotRequest: Equatable {
+    let id: Int
+    let spot: PiyakSpot
+    /// After something new was set out there: the chick goes to see it and cheers, and nothing opens.
+    var admire = false
 }
 
 /// Something done at a place, for the scene to play once. A new `id` plays again,

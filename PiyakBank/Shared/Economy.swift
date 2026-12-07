@@ -502,8 +502,9 @@ final class EconomyStore {
 
 enum PlaceUnlock {
     static let prefix = "place."
-    /// 방과 상점가 골목은 무료라 여기에 없다.
-    static let prices: [String: Int] = ["farm": 3_000, "roof": 4_000, "camp": 5_000]
+    /// 우리 방과 상점가 골목은 무료라 여기에 없다. 침실·다락방은 새 방이다.
+    static let prices: [String: Int] = ["bedroom": 3_500, "attic": 4_500,
+                                        "farm": 3_000, "roof": 4_000, "camp": 5_000]
 
     static func unlocked(in ledger: [PointTransaction]) -> Set<String> {
         Set(ledger.compactMap { tx in

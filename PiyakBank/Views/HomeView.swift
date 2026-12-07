@@ -25,6 +25,11 @@ struct HomeView: View {
     @State private var showTalk = false
     @State private var showStall = false
     @State private var showGarden = false
+    /// 갈 곳: the list of the place's spots, the walk to the one picked, and what opens there.
+    @State private var showSpots = false
+    @State private var spotRequest: SpotRequest?
+    @State private var spotShop: PiyakSpot?
+    @State private var spotChanged = false
     @State private var placeAction: PlaceActionRequest?
     /// The roof's photo spot: a new id asks the scene for a picture.
     @State private var photoID = 0
@@ -139,6 +144,10 @@ struct HomeView: View {
                 }, harvest: {
                     act(.harvest(try session.economy.harvest()))
                 })
+            }
+            .sheet(item: $spotShop, onDismiss: spotShopClosed) { spot in
+                SpotShopSheet(spot: spot, place: place) { spotChanged = true }
+                    .environmentObject(session)
             }
             .sheet(item: $photo, onDismiss: { takingPhoto = false }) { photo in
                 PiyakPhotoSheet(photo: photo)
@@ -339,7 +348,7 @@ Button { router.tab = .decorate } label: {
         let top = proxy.safeAreaInsets.top
         let full = proxy.size.height + top
         // The side buttons start under the HUD row; all of them must fit above the rounded bottom.
-        let buttons: CGFloat = 2 + (canTalk ? 1 : 0) + (place.isOutdoor ? 1 : 0)
+        let buttons: CGFloat = 3 + (canTalk ? 1 : 0)
         // ...and above the work card, which covers the bottom of the panel.
         let controls = top + 70 + buttons * 44 + (buttons - 1) * 10 + 16 + Self.cardOverlap(expanded)
         if verticalSizeClass == .compact { return expanded ? max(controls, full * 0.92) : max(controls, full * 0.7) }
@@ -360,7 +369,7 @@ Button { router.tab = .decorate } label: {
     private func scenePanel(height: CGFloat, topInset: CGFloat) -> some View {
         ZStack(alignment: .top) {
             Group {
-                if place == .room {
+                if place.isIndoor {
                     DotPaper()
                 } else {
                     place.backdrop
@@ -370,15 +379,17 @@ Button { router.tab = .decorate } label: {
             TimelineView(.periodic(from: .now, by: place == .farm && running ? 30 : 3_600)) { context in
                 CharacterComposite(isWorking: running && !paused,
                                    animateLife: !showWage && reward == nil && !confirmStop && !showPlaces && !showStall && !showGarden
+                                       && spotShop == nil
                                        && photo == nil,
                                    interactionID: interactionID, onInteract: playWithPiyak, talk: talk,
                                    placeAction: placeAction, garden: place == .farm ? gardenPlot(at: context.date) : nil,
                                    onBreak: running && paused, photoID: photoID, onPhoto: tookPhoto,
+                                   spotRequest: spotRequest, onArrive: arrived,
                                    onActivity: { if !thinking { activity = $0 } }, place: place, expanded: expanded)
             }
             // The room is wider than tall: in the tall panel it sits below the HUD row
             // instead of floating in the middle with empty floor space underneath.
-            .padding(.top, place == .room && expanded ? topInset + 56 : 0)
+            .padding(.top, place.isIndoor && expanded ? topInset + 56 : 0)
             Color.white.opacity(flash).allowsHitTesting(false).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 10) {
                 ViewThatFits(in: .horizontal) {
@@ -442,32 +453,21 @@ Button { router.tab = .decorate } label: {
             roundButton(expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                         label: expanded ? "\(place.title) 작게 보기" : "\(place.title) 크게 보기") { expanded.toggle() }
             roundButton(place.symbol, label: "삐약이가 지낼 곳 고르기, 지금 \(place.title)") { showPlaces = true }
-            switch place {
-            case .street:
-                roundButton("takeoutbag.and.cup.and.straw.fill", label: "골목 간식 노점", tint: PB.C.peach) { showStall = true }
-                    .accessibilityHint("포인트로 간식을 사 주면 삐약이가 먹어요")
-            case .farm:
-                let ready = gardenPlot(at: .now)?.stage == 3
-                roundButton(ready ? "basket.fill" : "leaf.fill", label: ready ? "내 텃밭, 수확할 수 있어요" : "내 텃밭",
-                            tint: ready ? PB.C.brandYellow : PB.C.mint) { showGarden = true }
-                    .overlay(alignment: .topTrailing) {
-                        if ready {
-                            Circle().fill(PB.C.accent).frame(width: 12, height: 12)
-                                .overlay(Circle().strokeBorder(.white, lineWidth: 2)).offset(x: 2, y: -2)
-                                .accessibilityHidden(true)
-                        }
+            let ready = place == .farm && gardenPlot(at: .now)?.stage == 3
+            roundButton("mappin.and.ellipse", label: ready ? "삐약이가 갈 곳 고르기, 텃밭을 수확할 수 있어요" : "삐약이가 갈 곳 고르기",
+                        tint: ready ? PB.C.brandYellow : PB.C.peach) { showSpots = true }
+                .overlay(alignment: .topTrailing) {
+                    if ready {
+                        Circle().fill(PB.C.accent).frame(width: 12, height: 12)
+                            .overlay(Circle().strokeBorder(.white, lineWidth: 2)).offset(x: 2, y: -2)
+                            .accessibilityHidden(true)
                     }
-                    .accessibilityHint("씨앗을 심으면 근무한 시간만큼 자라고, 다 자라면 수확해요")
-            case .roof:
-                roundButton("camera.fill", label: "삐약이 사진 찍기", tint: PB.C.lilac) { takePhoto() }
-                    .disabled(takingPhoto)
-                    .accessibilityHint("삐약이가 포즈를 잡으면 사진을 찍어 저장하거나 공유할 수 있어요")
-            case .camp:
-                roundButton("flame.fill", label: "모닥불에 마시멜로 굽기", tint: PB.C.peach) { act(.roast) }
-                    .accessibilityHint("쉬는 시간에는 삐약이가 알아서 모닥불 앞에 앉아요")
-            case .room:
-                EmptyView()
-            }
+                }
+                .accessibilityHint("고른 곳으로 삐약이가 걸어가면, 그곳에서 사고 꾸밀 수 있어요")
+                .popover(isPresented: $showSpots, arrowEdge: .trailing) {
+                    SpotPicker(place: place, detail: spotDetail, waiting: { $0.kind == .garden && ready }, pick: go)
+                        .presentationCompactAdaptation(.popover)
+                }
             if canTalk {
                 roundButton("bubble.left.fill", label: "삐약이에게 말 걸기") { showTalk = true }
                     .accessibilityHint("춤춰 줘, 오늘 힘들었어처럼 말하면 삐약이가 행동으로 답해요")
@@ -562,6 +562,52 @@ Button { router.tab = .decorate } label: {
         guard now - lastInteractionAt >= 0.8 else { return }
         lastInteractionAt = now
         interactionID &+= 1
+    }
+
+    /// 갈 곳: the chick walks to the spot, and `arrived` opens it.
+    private func go(to spot: PiyakSpot) {
+        showSpots = false
+        spotRequest = SpotRequest(id: (spotRequest?.id ?? 0) &+ 1, spot: spot)
+    }
+
+    private func arrived(_ request: SpotRequest) {
+        guard !request.admire, PiyakSpots.spot(request.spot.kind, in: place.rawValue) == request.spot else { return }
+        switch request.spot.kind {
+        case .snackStall: showStall = true
+        case .garden: showGarden = true
+        case .photo: takePhoto()
+        case .campfire: act(.roast)
+        case .furniture, .floorProp, .wall, .rug, .outfitShop, .placeProp: spotShop = request.spot
+        }
+    }
+
+    /// After something was bought or set out at a spot, the chick goes to see it.
+    private func spotShopClosed() {
+        guard spotChanged, let spot = spotRequest?.spot else { spotChanged = false; return }
+        spotChanged = false
+        spotRequest = SpotRequest(id: (spotRequest?.id ?? 0) &+ 1, spot: spot, admire: true)
+    }
+
+    /// What is at a spot now, for the list: the piece set out there, or that it is empty.
+    private func spotDetail(_ spot: PiyakSpot) -> String? {
+        switch spot.kind {
+        case .garden:
+            guard let plot = gardenPlot(at: .now), let crop = Garden.crop(plot.crop) else { return nil }
+            return plot.stage == 3 ? "\(crop.name) 다 자랐어요! 수확하러 가요" : "\(crop.name) 자라는 중"
+        case .furniture, .floorProp, .rug, .placeProp:
+            guard let slot = spot.slots.first else { return nil }
+            let name = equippedID(slot).flatMap { id in catalog.first { $0.id == id }?.displayName }
+            return name.map { "지금: \($0)" } ?? "비어 있어요 · \(spot.caption)"
+        case .wall:
+            // The room theme is always set, so only the wall decoration is named.
+            let name = equippedID(.wallDeco).flatMap { id in catalog.first { $0.id == id }?.displayName }
+            return name.map { "지금: \($0) · 방 테마도 골라요" }
+        default: return nil
+        }
+    }
+
+    private func equippedID(_ slot: DecorSlot) -> String? {
+        owned.first { $0.equippedSlotRaw == slot.rawValue }?.catalogId
     }
 
     /// Plays something done at the place: a snack, a seed, a harvest, a marshmallow.
@@ -731,7 +777,7 @@ struct PlacePickerSheet: View {
                 } header: {
                     StickerHeader("보유 포인트 \(balance.points)")
                 } footer: {
-                    Text("한 번 연 곳은 계속 갈 수 있어요. 바깥에는 삐약이가 입은 옷·모자·안경·목 장식이 함께 나가요. 방 가구와 소품은 우리 방에서 보이고, 장소마다 꾸미기 상점의 ‘바깥 장소’에서 전용 소품을 하나씩 놓을 수 있어요.")
+                    Text("한 번 연 곳은 계속 갈 수 있어요. 방 가구와 소품은 우리 방·침실·다락방에 모두 놓여요. 바깥에는 삐약이가 입은 옷·모자·안경·목 장식이 함께 나가고, 장소마다 꾸미기 상점의 ‘바깥 장소’에서 전용 소품을 하나씩 놓을 수 있어요.")
                 }
                 .stickerRows()
             }

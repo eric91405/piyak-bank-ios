@@ -18,6 +18,11 @@ protocol PiyakLife: AnyObject {
     @discardableResult func perform(_ action: PlaceAction) -> Bool
     /// Strikes a pose for a photo and calls `moment` (on SceneKit's thread) while it holds.
     @discardableResult func pose(forPhoto style: Int, moment: @escaping () -> Void) -> Bool
+    /// Walks to a spot picked on the home screen (갈 곳) and calls `arrived` (on SceneKit's
+    /// thread) as it gets there; the spot then opens over the scene. With `admire`, the chick
+    /// instead goes to see what was just set out there and cheers. Overrides a reaction
+    /// still playing. `false` while the scene is paused or the place has no such spot.
+    @discardableResult func go(to spot: PiyakSpot, admire: Bool, arrived: @escaping () -> Void) -> Bool
     /// The farm plot's crop. While the chick plants or picks, it changes when the chick does.
     func showGarden(_ plot: GardenPlot?)
     func stop()
@@ -31,6 +36,7 @@ extension PiyakLife {
     /// The room has no stall, plot, camera spot or fire.
     @discardableResult func perform(_ action: PlaceAction) -> Bool { false }
     @discardableResult func pose(forPhoto style: Int, moment: @escaping () -> Void) -> Bool { false }
+    @discardableResult func go(to spot: PiyakSpot, admire: Bool, arrived: @escaping () -> Void) -> Bool { false }
     func showGarden(_ plot: GardenPlot?) {}
 }
 
@@ -137,6 +143,13 @@ final class PiyakOutdoorBehavior: PiyakLife {
             self.plot = plot
         } else {
             plot = nil
+        }
+        if place == .street {
+            // Snacks are bought at the cart (갈 곳 → 간식 수레).
+            let cart = PiyakSnackCart.make()
+            cart.simdPosition = SIMD3(PiyakSnackCart.at.x, stage.ground(PiyakSnackCart.at.x, PiyakSnackCart.at.y), PiyakSnackCart.at.y)
+            cart.simdEulerAngles.y = PiyakSnackCart.yaw
+            stage.scene.rootNode.addChildNode(cart)
         }
         for prop in hearts + crumbs + steam + puffs + [snackHolder, produceHolder, stick.holder] {
             prop.isHidden = true
@@ -657,7 +670,8 @@ final class PiyakOutdoorBehavior: PiyakLife {
     }
 
     /// A walk that does not cut through the campfire or the farm plot.
-    private func path(from start: SIMD2<Float>, to end: SIMD2<Float>, working: Bool, token: UInt64) -> [SCNAction] {
+    private func path(from start: SIMD2<Float>, to end: SIMD2<Float>, working: Bool,
+                      label: String? = nil, hurry: Bool = false, token: UInt64) -> [SCNAction] {
         var points = [start]
         if place == .camp, Self.distance(Self.fireAt, toSegment: start, end) < 1.7 {
             points.append(Self.fireWaypoint)
@@ -669,7 +683,9 @@ final class PiyakOutdoorBehavior: PiyakLife {
                                               : [right] + (end.x < Self.plotAt.x ? [left] : [])
         }
         points.append(end)
-        return zip(points, points.dropFirst()).flatMap { walk(from: $0, to: $1, working: working, token: token) }
+        return zip(points, points.dropFirst()).flatMap {
+            walk(from: $0, to: $1, working: working, label: label, hurry: hurry, token: token)
+        }
     }
 
     /// Whether the segment from `a` to `b` touches the box `center ± half` (slab clipping).
@@ -696,6 +712,65 @@ final class PiyakOutdoorBehavior: PiyakLife {
         guard length > 0 else { return simd_distance(p, a) }
         let f = min(1, max(0, simd_dot(p - a, ab) / length))
         return simd_distance(p, a + ab * f)
+    }
+
+    // MARK: - Spots (갈 곳)
+
+    /// On the pavement before the clothes shop (left side, at z -6.6 to -14.6): its near
+    /// end, in front of the street tree and left of the snack cart as the camera sees it,
+    /// so neither the cart, the tree nor a lamp hides the chick.
+    private static let outfitStand = SIMD2<Float>(-4.2, -8.6)
+    /// The roof's photo spot: the city skyline behind the chick, the camera in front.
+    private static let photoStand = SIMD2<Float>(0.0, -8.3)
+
+    /// Where the chick stands at a spot of this place, what it faces there, and any
+    /// waypoints on the way (the farm's prop corner is reached past the plot).
+    private func stand(at kind: PiyakSpot.Kind) -> (point: SIMD2<Float>, facing: Float, via: [SIMD2<Float>])? {
+        switch (place, kind) {
+        case (.street, .snackStall): return (PiyakSnackCart.stand, PiyakSnackCart.standFacing, [])
+        case (.street, .outfitShop): return (Self.outfitStand, -1.25, [])
+        case (.farm, .garden): return (Self.plotStand, Self.plotFacing, [])
+        case (.roof, .photo): return (Self.photoStand, 0.3, [])
+        case (.camp, .campfire): return (Self.fireSeat, Self.fireFacing, [])
+        case (_, .placeProp):
+            guard let spot = OutdoorBuilder.propSpot(place.rawValue) else { return nil }
+            return (SIMD2(spot.visit.x, spot.visit.z), spot.visit.facing, spot.detour.reversed().map { SIMD2($0.x, $0.z) })
+        default: return nil
+        }
+    }
+
+    @discardableResult
+    func go(to spot: PiyakSpot, admire: Bool, arrived: @escaping () -> Void) -> Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        guard let stand = stand(at: spot.kind), let (token, working) = takeOver() else { return false }
+        // New clothes are shown off right away, wherever the chick stands as the place comes back.
+        let showsOff = admire && spot.kind == .outfitShop
+        var cursor = point
+        var actions: [SCNAction] = []
+        for stop in showsOff ? [] : stand.via + [stand.point] {
+            // The street's snack cart stands at the road's edge: walks go round it.
+            let around = place == .street ? PiyakSnackCart.detour(from: cursor, to: stop) : []
+            for point in around + [stop] {
+                actions += path(from: cursor, to: point, working: working, label: spot.walkLabel, hurry: true, token: token)
+                cursor = point
+            }
+        }
+        let here = cursor
+        if admire {
+            // Turned to the viewer (the camera follows from the front), so the joy shows on its face.
+            let facing: Float = 0.3
+            actions += visit(PiyakOutdoorSpot(label: spot.kind == .outfitShop ? "새 옷 어때? 잘 어울려?" : "새로 놓은 게 마음에 쏙 들어!",
+                                              x: here.x, z: here.y, facing: facing, pose: .cheer, duration: 3), token: token)
+        } else {
+            var look = visit(PiyakOutdoorSpot(label: spot.arrival, x: here.x, z: here.y, facing: stand.facing,
+                                              pose: spot.kind == .photo ? .greet : .inspect, duration: 3.2), token: token)
+            // After the turn and the line: the spot opens while the chick looks it over.
+            look.insert(event(token: token) { _ in arrived() }, at: 3)
+            actions += look
+        }
+        actions += finish(at: here, working: working, token: token)
+        scene.rootNode.runAction(.sequence(actions), forKey: "piyak.life")
+        return true
     }
 
     // MARK: - Photo (roof)
@@ -852,20 +927,23 @@ final class PiyakOutdoorBehavior: PiyakLife {
          }]
     }
 
-    private func walk(from start: SIMD2<Float>, to end: SIMD2<Float>, working: Bool, token: UInt64) -> [SCNAction] {
+    /// `hurry`: a brisker trot, for a spot picked on the home screen.
+    private func walk(from start: SIMD2<Float>, to end: SIMD2<Float>, working: Bool,
+                      label: String? = nil, hurry: Bool = false, token: UInt64) -> [SCNAction] {
         let distance = Double(simd_distance(start, end))
         guard distance > 0.03 else { return [] }
-        let duration = max(0.8, distance / (working ? 1.05 : 0.9))
+        let duration = max(0.8, distance / (hurry ? 1.9 : working ? 1.05 : 0.9))
+        let stride = hurry ? 0.4 : 0.56
         let heading = Float(atan2(Double(end.x - start.x), Double(end.y - start.y)))
         return [
             turn(toward: heading, token: token),
-            announcement(stage.walkLabel, token: token),
+            announcement(label ?? stage.walkLabel, token: token),
             pose(duration: duration, token: token) { behavior, t in
                 let progress = Float(min(1, t / duration))
                 behavior.neutral()
                 behavior.moveChick(to: start + (end - start) * progress)
                 let envelope = min(Self.smooth(t / 0.2), Self.smooth((duration - t) / 0.2))
-                let gait = sin(t * .pi * 2 / 0.56) * envelope
+                let gait = sin(t * .pi * 2 / stride) * envelope
                 behavior.rig["foot.left"]?.position.y += SCNFloat(max(0, gait) * 0.12)
                 behavior.rig["foot.right"]?.position.y += SCNFloat(max(0, -gait) * 0.12)
                 behavior.rig["foot.left"]?.eulerAngles.x = SCNFloat(max(0, gait) * 0.25)

@@ -121,7 +121,7 @@ enum PiyakOutdoorScene {
         case .farm: layout = builder.farm()
         case .roof: layout = builder.roof()
         case .camp: layout = builder.camp()
-        case .room: return nil
+        case .room, .bedroom, .attic: return nil
         }
         // The place's own prop (decor slot "<place>Prop"), baked in with the place,
         // and a stop by it on the walk so the camera brings it into view.

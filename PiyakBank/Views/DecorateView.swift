@@ -136,11 +136,24 @@ struct DecorateView: View {
     }
 
     private func grid(_ list: [CatalogItem], locked: Bool) -> some View {
+        DecorGrid(list: list, equipped: equipped, owned: Set(owned.map(\.catalogId)), locked: locked) { selected = ItemPreview($0) }
+    }
+}
+
+/// The shop's item cards: the picture, the name, and the price or where an owned item is.
+struct DecorGrid: View {
+    let list: [CatalogItem]
+    let equipped: [String: String]
+    let owned: Set<String>
+    var locked = false
+    let select: (CatalogItem) -> Void
+
+    var body: some View {
         LazyVGrid(columns: [.init(.adaptive(minimum: 145), spacing: 14)], spacing: 14) {
             ForEach(list) { item in
                 let wearing = equipped[item.slotRaw] == item.id
-                let has = owns(item.id)
-                Button { selected = ItemPreview(item) } label: {
+                let has = owned.contains(item.id)
+                Button { select(item) } label: {
                     VStack(alignment: .leading, spacing: 8) {
                         Image("thumb_" + assetName(item.id)).resizable().scaledToFit()
                             .padding(4)
@@ -181,7 +194,7 @@ struct DecorateView: View {
 
 /// Reset recreates catalog models. Keep display values alive safely while a sheet
 /// is open; purchase/equip still resolve the current item and ownership by ID.
-private struct ItemPreview: Identifiable {
+struct ItemPreview: Identifiable {
     let id: String
     let slot: DecorSlot
     let displayName: String
@@ -198,7 +211,7 @@ private struct ItemPreview: Identifiable {
     }
 }
 
-private struct ItemDetailSheet: View {
+struct ItemDetailSheet: View {
     @EnvironmentObject private var session: SessionController
     @Environment(\.dismiss) private var dismiss
     let item: ItemPreview
@@ -207,6 +220,14 @@ private struct ItemDetailSheet: View {
     let isOwned: Bool
     /// False while the item's outdoor place is still closed: it is sold once the place is open.
     var placeOpen = true
+    /// After a change is saved, just before the sheet closes: whether the item is now set out.
+    var onDone: ((_ setOut: Bool) -> Void)?
+
+    init(item: ItemPreview, equipped: [String: String], balance: Int, isOwned: Bool, placeOpen: Bool = true,
+         onDone: ((_ setOut: Bool) -> Void)? = nil) {
+        self.item = item; self.equipped = equipped; self.balance = balance; self.isOwned = isOwned
+        self.placeOpen = placeOpen; self.onDone = onDone
+    }
     @State private var error: String?
     @State private var confirmPurchase = false
     @State private var showWholeRoom = false
@@ -251,8 +272,9 @@ private struct ItemDetailSheet: View {
                     }
                     if isOwned {
                         Button(isEquipped ? "보관함에 넣기" : "함께하기") {
-                            action {
-                                if isEquipped { try session.economy.unequip(slot: item.slot) }
+                            let putAway = isEquipped
+                            action(setOut: !putAway) {
+                                if putAway { try session.economy.unequip(slot: item.slot) }
                                 else { try session.economy.equip(item.id) }
                             }
                         }.buttonStyle(GameButtonStyle()).disabled(isEquipped && item.slot == .bg)
@@ -285,7 +307,7 @@ private struct ItemDetailSheet: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
                 .onChange(of: showWholeRoom) { _, _ in resetInspection() }
                 .confirmationDialog("\(item.price.points)로 데려올까요?", isPresented: $confirmPurchase, titleVisibility: .visible) {
-                    Button("구매하고 꾸미기") { action { try session.economy.purchase(item.id, equip: true) } }
+                    Button("구매하고 꾸미기") { action(setOut: true) { try session.economy.purchase(item.id, equip: true) } }
                 }
                 .alert("변경하지 못했어요", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                     Button("확인") { error = nil }
@@ -351,7 +373,11 @@ private struct ItemDetailSheet: View {
         inspectionZoom = 1
         inspectionResetID += 1
     }
-    private func action(_ operation: () throws -> Void) {
-        do { try operation(); dismiss() } catch { self.error = error.localizedDescription }
+    private func action(setOut: Bool, _ operation: () throws -> Void) {
+        do {
+            try operation()
+            onDone?(setOut)
+            dismiss()
+        } catch { self.error = error.localizedDescription }
     }
 }

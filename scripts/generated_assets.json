@@ -101,8 +101,8 @@
   "sources" : {
     "PiyakBank\/Views\/PiyakOutdoorDecor.swift" : "080a4470dace5e69d286c65d1626f78a7c7faa5cd3110d1a9dc6d605013d33cb",
     "PiyakBank\/Views\/PiyakOutdoorPaint.swift" : "bd6c562a7da5205e21ba902b6c8b0cb50e376c29a163bf43cadc955c06e597ff",
-    "PiyakBank\/Views\/PiyakOutdoorScene.swift" : "95fd10f4f1aecf43a3b7615df0e000df4ab42d50d4e1da6e1e9beffb983748fc",
+    "PiyakBank\/Views\/PiyakOutdoorScene.swift" : "bac84ea96bafde2e834ecc181aa499643a21e96fa3841407946c8a28c8c4e234",
     "PiyakBank\/Views\/PiyakScene.swift" : "9fd7ca08db7cbb36b6f44f398ef6519a804cede76f619b55ee716d48944c124a",
-    "scripts\/GenerateAssets.swift" : "803de7a128daf9947bb5950b77ab72ff472b671ac8e7ead7a453c61aac4ab2f2"
+    "scripts\/GenerateAssets.swift" : "87de9e5c51af4b1ebb59eab70a5c8bd74774c0957954d693ff02bb8af770b909"
   }
 }

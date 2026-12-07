@@ -45,7 +45,7 @@ struct GardenSheet: View {
                 Button("확인") { notice = nil }
             } message: { Text(notice ?? "") }
         }
-        .presentationDetents([.large])
+        .presentationDetents([.medium, .large])
     }
 
     private var header: some View {
@@ -66,7 +66,8 @@ struct GardenSheet: View {
         return Button { selected = crop.id } label: {
             VStack(spacing: 6) {
                 CropPicture(id: crop.id).frame(height: 84)
-                Text(crop.name).font(PB.F.display(17, relativeTo: .headline)).foregroundStyle(PB.C.ink)
+                Text(crop.name).font(PB.F.display(17, relativeTo: .headline))
+                    .foregroundStyle(isSelected ? PB.C.ink : PB.C.textBrown)
                 Text(crop.blurb).font(.caption2.weight(.medium))
                     .foregroundStyle(isSelected ? PB.C.ink.opacity(0.75) : PB.C.secondary)
                     .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
@@ -78,7 +79,7 @@ struct GardenSheet: View {
                         .sticker(isSelected ? .white : PB.C.brandYellow, radius: 999, depth: 0, line: 2)
                     Spacer(minLength: 2)
                     Label(Self.hours(crop.growTime), systemImage: "clock")
-                        .font(.caption2.bold()).foregroundStyle(PB.C.ink.opacity(0.7))
+                        .font(.caption2.bold()).foregroundStyle(isSelected ? PB.C.ink.opacity(0.7) : PB.C.secondary)
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
@@ -97,7 +98,7 @@ struct GardenSheet: View {
         VStack(spacing: 12) {
             CropPicture(id: planting.crop.id, grown: planting.progress).frame(height: 120)
             Text(planting.isReady ? "\(planting.crop.name) 다 자랐어요!" : "\(planting.crop.name) 자라는 중")
-                .font(PB.F.display(22, relativeTo: .title2)).foregroundStyle(PB.C.ink)
+                .font(PB.F.display(22, relativeTo: .title2)).foregroundStyle(PB.C.textBrown)
             Text(Self.stageName(planting.stage)).font(.subheadline.bold()).foregroundStyle(PB.C.accent)
             StickerProgress(value: planting.progress, fill: PB.C.mint, height: 14, track: .white)
             Text(planting.isReady ? "근무 \(Self.hours(planting.crop.growTime))을 채웠어요. 수확하면 수확 도감에 남아요."
