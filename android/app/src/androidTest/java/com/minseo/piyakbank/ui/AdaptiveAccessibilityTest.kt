@@ -46,7 +46,8 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 
 private const val ADAPTIVE_QA_PACKAGE = "com.minseo.piyakbank.uitest"
-private const val ROOM_DESCRIPTION = "삐약이와 가구가 있는 3D 방. 아래 버튼으로 놀아 주거나 시점을 바꿀 수 있어요."
+/** The start of iOS's room label on Home; what the chick wears follows it. */
+private const val ROOM_DESCRIPTION = "삐약이의 방. "
 
 private fun adaptiveQaGuard() = TestRule { base, _: Description ->
     object : Statement() {
@@ -139,69 +140,96 @@ class AdaptiveAccessibilityTest {
                         "top=${result.getLineTop(line)} bottom=${result.getLineBottom(line)} ellipsized=${result.isLineEllipsized(line)}"
                 }
         }
-        assertTrue("Text is clipped or ellipsized: $text\n$details", results.none { it.hasVisualOverflow })
+        // Compose 1.9 lays the semantics copy of a centred label out across its whole constraint, so
+        // its lines sit centred in a paragraph wider than the label as drawn. What matters is that
+        // the glyphs fit the label: no ellipsis, no lost height, and lines no wider than the node.
+        fun clipped(result: TextLayoutResult): Boolean {
+            if (result.didOverflowHeight) return true
+            val lines = 0 until result.lineCount
+            if (lines.any(result::isLineEllipsized)) return true
+            val spread = lines.maxOf(result::getLineRight) - lines.minOf(result::getLineLeft)
+            return spread > result.size.width + 1f
+        }
+        assertTrue("Text is clipped or ellipsized: $text\n$details", results.none(::clipped))
     }
 
     @Test fun narrow320DpKeepsEveryTabAndRoomControlsReachable() {
         launch()
-        listOf("우리 방", "꾸미기", "근무 기록", "설정").forEach { tab(it).assertIsDisplayed() }
+        listOf("삐약이", "꾸미기", "기록", "설정").forEach { tab(it).assertIsDisplayed() }
         compose.onNodeWithText("삐약이와 근무 시작").assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithContentDescription("방 시점 조절").performScrollTo().performClick()
-        listOf("왼쪽으로 회전", "오른쪽으로 회전", "방 확대", "방 축소", "기본 시점으로").forEach {
-            compose.onNodeWithContentDescription(it).performScrollTo().assertIsDisplayed().performClick()
+        // As on iPhone the room on Home only plays with a tap: it neither turns nor zooms, so no camera actions.
+        val room = compose.onNodeWithContentDescription(ROOM_DESCRIPTION, substring = true).performScrollTo().assertIsDisplayed()
+        val config = room.fetchSemanticsNode().config
+        assertFalse(SemanticsActions.CustomActions in config)
+        assertEquals("삐약이와 놀기", config[SemanticsActions.OnClick].label)
+        room.performSemanticsAction(SemanticsActions.OnClick)
+        listOf("크게 보기", "삐약이가 지낼 곳 고르기", "삐약이가 갈 곳 고르기").forEach {
+            compose.onNodeWithContentDescription(it, substring = true).assertIsDisplayed()
         }
         tab("꾸미기").performClick()
-        compose.onNodeWithText("취향이 자라는 방").assertIsDisplayed()
-        tab("근무 기록").performClick()
-        compose.onNodeWithContentDescription("놓친 근무 추가").assertIsDisplayed()
+        compose.onNodeWithText("삐약이의 작은 방").assertIsDisplayed()
+        tab("기록").performClick()
+        compose.onNodeWithContentDescription("근무 추가").assertIsDisplayed()
         tab("설정").performClick()
+        compose.onNodeWithText("근무 설정").performScrollTo().performClick()
         compose.onNodeWithText("기본 시급").performScrollTo().assertIsDisplayed()
-        tab("우리 방").performClick()
+        tab("삐약이").performClick()
         compose.onNodeWithText("삐약이와 근무 시작").assertIsDisplayed()
     }
 
     @Test fun shortLandscapeUsesReachableSideNavigationAndTimerControls() {
         launch(DpSize(720.dp, 360.dp), working = true)
-        val home = tab("우리 방").fetchSemanticsNode().boundsInRoot
+        val home = tab("삐약이").fetchSemanticsNode().boundsInRoot
         tab("설정").performScrollTo().assertIsDisplayed().performClick()
         val settings = tab("설정").fetchSemanticsNode().boundsInRoot
         assertEquals("Landscape navigation must be in a side rail", home.center.x, settings.center.x, 2f)
-        tab("우리 방").performScrollTo().performClick()
+        tab("삐약이").performScrollTo().performClick()
         compose.onNodeWithText("잠깐 쉬기").assertIsDisplayed().performClick()
         waitForData { it.active?.tracking?.working == false }
-        compose.onNodeWithText("다시 근무").assertIsDisplayed()
+        compose.onNodeWithText("계속 일하기").assertIsDisplayed()
         compose.onNodeWithText("근무 마치기").assertIsDisplayed()
-        assertFalse(compose.onNodeWithText("다시 근무").fetchSemanticsNode().boundsInRoot.overlaps(
+        assertFalse(compose.onNodeWithText("계속 일하기").fetchSemanticsNode().boundsInRoot.overlaps(
             compose.onNodeWithText("근무 마치기").fetchSemanticsNode().boundsInRoot))
     }
 
     @Test fun tabletShowsRoomAndEarningsBesideEachOtherAndRailNavigationWorks() {
         launch(DpSize(1280.dp, 800.dp))
-        val room = compose.onNodeWithContentDescription(ROOM_DESCRIPTION).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val room = compose.onNodeWithContentDescription(ROOM_DESCRIPTION, substring = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val earnings = compose.onNodeWithText("오늘의 예상 수익").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("Tablet earnings must occupy the column beside the room", earnings.left > room.right)
-        val home = tab("우리 방").fetchSemanticsNode().boundsInRoot
+        val home = tab("삐약이").fetchSemanticsNode().boundsInRoot
         val settings = tab("설정").fetchSemanticsNode().boundsInRoot
         assertEquals(home.center.x, settings.center.x, 2f)
         assertTrue(settings.center.y > home.center.y)
         tab("꾸미기").performClick()
-        compose.onNodeWithText("취향이 자라는 방").assertIsDisplayed()
-        tab("근무 기록").performClick()
-        compose.onNodeWithContentDescription("놓친 근무 추가").performClick()
-        compose.onNodeWithText("기록 저장").assertIsDisplayed()
-        compose.onNodeWithContentDescription("편집 취소").performClick()
+        compose.onNodeWithText("삐약이의 작은 방").assertIsDisplayed()
+        tab("기록").performClick()
+        compose.onNodeWithContentDescription("근무 추가").performClick()
+        compose.onNodeWithText("저장").assertIsDisplayed()
+        compose.onNodeWithText("취소").performClick()
+        compose.onNodeWithText("놓친 근무 추가").assertDoesNotExist()
         tab("설정").performClick()
-        compose.onNodeWithText("기본 시급").assertIsDisplayed()
+        compose.onNodeWithText("근무 설정").performScrollTo().performClick()
+        compose.onNodeWithText("기본 시급").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun doubledFontOnNarrowPhoneAllowsOnboardingWithoutClippingPrimaryAction() {
         launch(fontScale = 2f, onboarded = false)
+        // The guide's and 마지막 준비's buttons stay in a fixed bottom bar, so they need no scrolling.
+        repeat(3) {
+            compose.onNodeWithText("다음").assertIsDisplayed()
+            assertTextFits("다음")
+            compose.onNodeWithText("다음").performClick()
+        }
+        compose.onNodeWithText("기본 시급 설정하기").assertIsDisplayed()
+        assertTextFits("기본 시급 설정하기")
+        compose.onNodeWithText("기본 시급 설정하기").performClick()
         compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("0")
-        compose.onNodeWithText("삐약이의 방으로").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("삐약이 만나러 가기").assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("12500")
-        compose.onNodeWithText("삐약이의 방으로").performScrollTo().assertIsDisplayed()
-        assertTextFits("삐약이의 방으로")
-        compose.onNodeWithText("삐약이의 방으로").performClick()
+        compose.onNodeWithText("삐약이 만나러 가기").assertIsDisplayed()
+        assertTextFits("삐약이 만나러 가기")
+        compose.onNodeWithText("삐약이 만나러 가기").performClick()
         compose.waitUntil(10_000) { repository.ui.value.settings.onboarded }
         compose.onNodeWithText("삐약이와 근무 시작").assertIsDisplayed()
         assertTextFits("삐약이와 근무 시작")
@@ -215,16 +243,16 @@ class AdaptiveAccessibilityTest {
         assertTextFits("근무 마치기")
         compose.onNodeWithText("잠깐 쉬기").performClick()
         waitForData { it.active?.tracking?.working == false }
-        tab("근무 기록").performClick()
+        tab("기록").performClick()
         verticalList().performScrollToNode(hasContentDescription("다음 달"))
         compose.onNodeWithContentDescription("다음 달").assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("이전 달").assertIsDisplayed().performClick()
-        compose.onNodeWithText("오늘로").performScrollTo().assertIsDisplayed().performClick()
     }
 
     @Test fun doubledFontSettingsWageDialogCanScrollValidateAndSave() {
         launch(fontScale = 2f)
         tab("설정").performClick()
+        compose.onNodeWithText("근무 설정").performScrollTo().performClick()
         compose.onNodeWithText("기본 시급").performScrollTo().performClick()
         compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("0")
         compose.onNodeWithText("저장").assertIsNotEnabled()
@@ -236,29 +264,29 @@ class AdaptiveAccessibilityTest {
 
     @Test fun changingViewportRetainsSelectedTabAndUnsavedRecordDraft() {
         launch()
-        tab("근무 기록").performClick()
-        compose.onNodeWithContentDescription("놓친 근무 추가").performClick()
+        tab("기록").performClick()
+        compose.onNodeWithContentDescription("근무 추가").performClick()
         compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("23456")
         val originalComposition = compositionId
         compose.runOnIdle { viewport.value = DpSize(1100.dp, 700.dp) }
         awaitReattachedRecordEditor(originalComposition)
         compose.runOnIdle { viewport.value = DpSize(720.dp, 360.dp) }
         awaitReattachedRecordEditor(originalComposition)
-        compose.onNodeWithText("기록 저장").assertIsDisplayed()
-        compose.onNodeWithContentDescription("편집 취소").performClick()
-        compose.onNodeWithText("계속 편집").performClick()
+        compose.onNodeWithText("저장").assertIsDisplayed()
         compose.onNode(hasSetTextAction()).assertTextContains("23456")
         assertTrue(repository.ui.value.data!!.records.isEmpty())
-        compose.onNodeWithContentDescription("편집 취소").performClick()
-        compose.onNodeWithText("저장하지 않고 닫기").performClick()
-        tab("근무 기록").assertIsSelected()
+        // As on iPhone, 취소 closes the editor at once and the draft is not saved.
+        compose.onNodeWithText("취소").performClick()
+        compose.onNodeWithText("놓친 근무 추가").assertDoesNotExist()
+        assertTrue(repository.ui.value.data!!.records.isEmpty())
+        tab("기록").assertIsSelected()
     }
 
     private fun awaitReattachedRecordEditor(originalComposition: String) {
         // ForcedSize changes LocalDensity. Compose recreates DialogWrapper for that density,
         // then shows its Android window in LaunchedEffect; API26 can attach after Compose is idle.
         // Wait for attachment only, then assert the original value: no dismissal/reopening fixture.
-        val field = hasSetTextAction() and hasText("1번째 구간 시급")
+        val field = hasSetTextAction() and hasContentDescription("이 구간의 시급")
         try {
             compose.waitUntil(5_000) { compose.onAllNodes(field).fetchSemanticsNodes().size == 1 }
         } catch (failure: ComposeTimeoutException) {
@@ -268,12 +296,13 @@ class AdaptiveAccessibilityTest {
                 compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString(maxDepth = 20), failure)
         }
         compose.onNode(field).assertTextContains("23456")
-        compose.onNodeWithContentDescription("편집 취소").assertExists()
+        compose.onNodeWithText("취소").assertExists()
     }
 
     @Test fun changingDensityAndFontKeepsWageDialogDraftUntilExplicitSave() {
         launch()
         tab("설정").performClick()
+        compose.onNodeWithText("근무 설정").performScrollTo().performClick()
         compose.onNodeWithText("기본 시급").performScrollTo().performClick()
         compose.onNode(hasSetTextAction()).performTextReplacement("24680")
         compose.runOnIdle { viewport.value = DpSize(1100.dp, 700.dp) }
@@ -293,7 +322,7 @@ class AdaptiveAccessibilityTest {
         launch(overrideSize = false)
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         fun containsRoom(node: AccessibilityNodeInfo): Boolean {
-            if (node.contentDescription?.toString() == ROOM_DESCRIPTION && node.isVisibleToUser) return true
+            if (node.contentDescription?.toString()?.startsWith(ROOM_DESCRIPTION) == true && node.isVisibleToUser) return true
             return (0 until node.childCount).any { index -> node.getChild(index)?.let(::containsRoom) == true }
         }
         // Query the platform tree used by TalkBack, not just Compose's test semantics.
@@ -308,14 +337,14 @@ class AdaptiveAccessibilityTest {
         compose.onRoot().tryPerformAccessibilityChecks()
         tab("꾸미기").performClick()
         compose.onRoot().tryPerformAccessibilityChecks()
-        tab("근무 기록").performClick()
-        compose.onNodeWithContentDescription("놓친 근무 추가").performClick()
+        tab("기록").performClick()
+        compose.onNodeWithContentDescription("근무 추가").performClick()
         compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("15000")
-        compose.onNodeWithText("기록 저장").tryPerformAccessibilityChecks()
-        compose.onNodeWithContentDescription("편집 취소").performClick()
-        compose.onNodeWithText("저장하지 않고 닫기").performClick()
+        compose.onNodeWithText("저장").tryPerformAccessibilityChecks()
+        compose.onNodeWithText("취소").performClick()
         tab("설정").performClick()
-        compose.onNodeWithContentDescription("삐약이 움직임").performScrollTo().tryPerformAccessibilityChecks()
+        compose.onNodeWithText("근무 설정").performScrollTo().performClick()
+        compose.onNodeWithText("삐약이 움직임").performScrollTo().tryPerformAccessibilityChecks()
     }
 }
 
@@ -339,21 +368,23 @@ class AdaptiveActivityRecreationTest {
         val repository = prepareAdaptiveFixture()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             rotate(scenario, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
-            compose.onNodeWithText("근무 기록").performClick()
-            compose.onNodeWithContentDescription("놓친 근무 추가").performClick()
+            compose.onNode(hasText("기록") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).performClick()
+            compose.onNodeWithContentDescription("근무 추가").performClick()
             compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("23456")
-            compose.onNodeWithText("근무·휴식 구간 추가").performScrollTo().performClick()
+            compose.onNodeWithText("구간 추가").performScrollTo().performClick()
             compose.onAllNodes(hasSetTextAction()).assertCountEquals(2)
+            // Wage fields are all "이 구간의 시급" as on iPhone; they follow the segment order.
+            val wages = hasSetTextAction() and hasContentDescription("이 구간의 시급")
             rotate(scenario, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
-            compose.onNode(hasSetTextAction() and hasText("1번째 구간 시급")).assertTextContains("23456")
-            compose.onNode(hasSetTextAction() and hasText("2번째 구간 시급")).assertTextContains("0")
-            compose.onNodeWithText("기록 저장").assertIsDisplayed()
+            compose.onAllNodes(wages)[0].assertTextContains("23456")
+            compose.onAllNodes(wages)[1].assertTextContains("0")
+            compose.onNodeWithText("저장").assertIsDisplayed()
             scenario.recreate()
-            compose.onNode(hasSetTextAction() and hasText("1번째 구간 시급")).assertTextContains("23456")
+            compose.onAllNodes(wages)[0].assertTextContains("23456")
             rotate(scenario, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
-            compose.onNode(hasSetTextAction() and hasText("2번째 구간 시급")).assertTextContains("0")
-            compose.onNodeWithContentDescription("편집 취소").performClick()
-            compose.onNodeWithText("계속 편집").performClick()
+            compose.onAllNodes(wages)[1].assertTextContains("0")
+            compose.onNodeWithText("취소").performClick()
+            compose.onNodeWithText("놓친 근무 추가").assertDoesNotExist()
             assertTrue(repository.ui.value.data!!.records.isEmpty())
             assertEquals(0L, DomainEngine.balance(repository.ui.value.data!!))
         }
@@ -363,6 +394,7 @@ class AdaptiveActivityRecreationTest {
         val repository = prepareAdaptiveFixture()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.onNodeWithText("설정").performClick()
+            compose.onNodeWithText("근무 설정").performScrollTo().performClick()
             compose.onNodeWithText("기본 시급").performScrollTo().performClick()
             compose.onNode(hasSetTextAction()).performTextReplacement("17500")
             scenario.recreate()

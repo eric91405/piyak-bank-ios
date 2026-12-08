@@ -108,7 +108,7 @@ class PayInsightsTest {
         assertEquals("오늘이 월급날", PayText.dDay(0))
         assertEquals("D-3", PayText.dDay(3))
         assertEquals("12월 10일 (목)", PayText.day(LocalDate.of(2026, 12, 10)))
-        assertEquals("11월 30일 ~ 12월 6일", PayText.range(PayEstimates.DayRange(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 7))))
+        assertEquals("11. 30. ~ 12. 6.", PayText.range(PayEstimates.DayRange(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 7))))
         assertEquals("일요일", PayText.weekday(1))
         assertEquals("토요일", PayText.weekday(7))
         assertEquals("월요일", PayText.weekday(0))

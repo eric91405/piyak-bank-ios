@@ -30,10 +30,17 @@ internal class RoomRenderer(
 ) : GLSurfaceView.Renderer {
     data class Configuration(
         val equipped: Map<String, String>, val animated: Boolean, val working: Boolean, val onBreak: Boolean = false,
-        val layout: RoomLayout = RoomLayout.standard, val growing: PlaceChoreography.Growing? = null, val wide: Boolean = false
+        val layout: RoomLayout = RoomLayout.standard, val growing: PlaceChoreography.Growing? = null, val wide: Boolean = false,
+        /** Home's room: framed by width as on iPhone (3.75, or 3.2 when the panel is tall) rather than the square fit. */
+        val home: Boolean = false,
     )
     /** The colour around a room where nothing is drawn (red, green, blue). Outdoors the sky covers it. */
     @Volatile var backdrop = floatArrayOf(.965f, .945f, .91f)
+    /**
+     * iOS DotPaper behind a room, which shows through SceneKit's clear background: the first dot's
+     * centre on this surface (x, y from the top), the step and the dot's radius, in pixels. Null for none.
+     */
+    @Volatile var dots: FloatArray? = null
     private class GPU(val batch: SceneAssets.Batch, val vertex: Int, val index: Int)
     private class Program(val id: Int) {
         val position = GLES20.glGetAttribLocation(id, "aPosition")
@@ -52,6 +59,9 @@ internal class RoomRenderer(
     @Volatile var configuration = Configuration(emptyMap(), false, false)
     @Volatile var heading = 0f
     @Volatile var zoom = 1f
+    /** An item's close-up turns all the way round and zooms from 0.7, as SceneKit's camera control does there. */
+    @Volatile var free = false
+    private val zoomed get() = if (free) zoom.coerceIn(.7f, 1.6f) else zoom.coerceIn(.72f, 1.6f)
     @Volatile var interactionRequested = false
     @Volatile var resetClock = true
     @Volatile var capture: ((Bitmap) -> Unit)? = null
@@ -62,6 +72,9 @@ internal class RoomRenderer(
     private var room: Program? = null
     private var outdoors: Program? = null
     private var skyProgram = 0
+    private var dotProgram = 0
+    /** A strip over the whole surface, for the dots. */
+    private var screen = 0
     /** The sky's strip, in a buffer of its own: 0 until a place is shown. */
     private var sky = 0
     private var width = 1
@@ -109,6 +122,14 @@ internal class RoomRenderer(
             room = Program(link(ROOM_VERTEX, ROOM_FRAGMENT))
             outdoors = Program(link(PLACE_VERTEX, PLACE_FRAGMENT))
             skyProgram = link(SKY_VERTEX, SKY_FRAGMENT)
+            dotProgram = link(DOT_VERTEX, DOT_FRAGMENT)
+            screen = IntArray(1).also { GLES20.glGenBuffers(1, it, 0) }[0].also { id ->
+                val strip = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+                    .put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).also { it.position(0) }
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, id)
+                GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, 8 * 4, strip, GLES20.GL_STATIC_DRAW)
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+            }
             GLES20.glEnable(GLES20.GL_DEPTH_TEST)
             GLES20.glDepthFunc(GLES20.GL_LEQUAL)
             GLES20.glEnable(GLES20.GL_BLEND)
@@ -162,7 +183,8 @@ internal class RoomRenderer(
                 GLES20.glUseProgram(program.id)
                 light(program, outside)
             } else {
-                buildCamera(current.preview)
+                drawDots()
+                buildCamera(current.preview, settings, elapsed)
                 program = checkNotNull(room)
                 GLES20.glUseProgram(program.id)
             }
@@ -285,6 +307,24 @@ internal class RoomRenderer(
         GLES20.glEnable(GLES20.GL_DEPTH_TEST); GLES20.glDepthMask(true)
     }
 
+    /** The mint paper's dots, under the room: WarmInk at 13 %, as Modifier.dotPaper and iOS DotPaper. */
+    private fun drawDots() {
+        val grid = dots ?: return
+        if (screen == 0) return
+        GLES20.glUseProgram(dotProgram)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST); GLES20.glDepthMask(false)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, screen)
+        val position = GLES20.glGetAttribLocation(dotProgram, "aPosition")
+        GLES20.glEnableVertexAttribArray(position); GLES20.glVertexAttribPointer(position, 2, GLES20.GL_FLOAT, false, 8, 0)
+        // gl_FragCoord counts from the bottom, at pixel centres.
+        GLES20.glUniform4f(GLES20.glGetUniformLocation(dotProgram, "uGrid"), grid[0], height - grid[1], grid[2], grid[3])
+        GLES20.glUniform4f(GLES20.glGetUniformLocation(dotProgram, "uInk"), 43 / 255f, 42 / 255f, 63 / 255f, .13f)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(position)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST); GLES20.glDepthMask(true)
+    }
+
     private fun light(program: Program, outside: PlaceAssets.Scenery) {
         GLES20.glUniform3fv(program.uniform("uAmbient"), 1, outside.ambient, 0)
         GLES20.glUniform3fv(program.uniform("uSun"), 1, outside.sun, 0)
@@ -298,8 +338,29 @@ internal class RoomRenderer(
         GLES20.glUniform1f(program.uniform("uSwirl"), (seconds * 1.3f) % (2f * PI.toFloat()))
     }
 
-    private fun buildCamera(preview: SceneAssets.Preview?) {
-        val degrees = heading.coerceIn(-65f, 65f)
+    // Home eases between the two iPhone framings over 0.35 s, as SceneKit's transaction does.
+    private var homeScale = 0f
+    private var homeFrom = 0f
+    private var homeTarget = 0f
+    private var homeProgress = 1f
+
+    private fun homeHalfWidth(wide: Boolean, animated: Boolean, elapsed: Float): Float {
+        val target = if (wide) 3.2f else 3.75f
+        if (homeScale == 0f || !animated) {
+            homeScale = target; homeFrom = target; homeTarget = target; homeProgress = 1f
+            return target
+        }
+        if (target != homeTarget) { homeFrom = homeScale; homeTarget = target; homeProgress = 0f }
+        if (homeProgress < 1f) {
+            homeProgress = (homeProgress + elapsed / .35f).coerceAtMost(1f)
+            val eased = homeProgress * homeProgress * (3f - 2f * homeProgress)
+            homeScale = homeFrom + (homeTarget - homeFrom) * eased
+        }
+        return homeScale
+    }
+
+    private fun buildCamera(preview: SceneAssets.Preview?, settings: Configuration, elapsed: Float) {
+        val degrees = if (free) heading else heading.coerceIn(-65f, 65f)
         val radians = degrees * PI.toFloat() / 180f
         val target = preview?.target ?: floatArrayOf(0f, 1.05f, 0f)
         val camera = preview?.camera ?: floatArrayOf(4.4f, 4.1f, 7.5f)
@@ -308,9 +369,14 @@ internal class RoomRenderer(
         val z = target[2] - dx * sin(radians) + dz * cos(radians)
         Matrix.setLookAtM(view, 0, x, camera[1], z, target[0], target[1], target[2], 0f, 1f, 0f)
         val aspect = width.toFloat() / height
-        val extent = (preview?.scale ?: 3.1f) / zoom.coerceIn(.72f, 1.6f)
-        // Match SceneKit's square framing and fit the whole room on narrow panels.
-        val vertical = extent / min(1f, aspect)
+        val vertical = if (settings.home && preview == null) {
+            // iOS sets the camera's projection direction to horizontal on Home, so the width stays put.
+            homeHalfWidth(settings.wide, settings.animated, elapsed) / aspect / zoomed
+        } else {
+            val extent = (preview?.scale ?: 3.1f) / zoomed
+            // Match SceneKit's square framing and fit the whole room on narrow panels.
+            extent / min(1f, aspect)
+        }
         Matrix.orthoM(projection, 0, -vertical * aspect, vertical * aspect, -vertical, vertical, .1f, 100f)
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
     }
@@ -327,14 +393,14 @@ internal class RoomRenderer(
         val ease = if (cameraSet) 1f - .92f.pow(elapsed * 60f) else 1f
         for (i in 0..2) { eye[i] += (wantedEye[i] - eye[i]) * ease; look[i] += (wantedLook[i] - look[i]) * ease }
         cameraSet = true
-        val radians = heading.coerceIn(-35f, 35f) * PI.toFloat() / 180f
+        val radians = (if (free) heading else heading.coerceIn(-35f, 35f)) * PI.toFloat() / 180f
         val dx = eye[0] - look[0]; val dz = eye[2] - look[2]
         // Where the eye really is, after the viewer's own turn about what it looks at.
         camera[0] = look[0] + dx * cos(radians) + dz * sin(radians); camera[1] = eye[1]; camera[2] = look[2] - dx * sin(radians) + dz * cos(radians)
         Matrix.setLookAtM(view, 0, camera[0], camera[1], camera[2], look[0], look[1], look[2], 0f, 1f, 0f)
         val aspect = width.toFloat() / height
         // The field of view is the frame's height; a panel taller than wide keeps the same width in view.
-        var field = framing.fov / zoom.coerceIn(.72f, 1.6f)
+        var field = framing.fov / zoomed
         if (aspect < 1f) field = Math.toDegrees(2.0 * atan(tan(Math.toRadians(field / 2.0)) / aspect)).toFloat()
         Matrix.perspectiveM(projection, 0, field.coerceIn(10f, 110f), aspect, .5f, 260f)
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
@@ -640,26 +706,37 @@ internal class RoomRenderer(
             attribute vec3 aNormal;
             attribute vec4 aColor;
             varying vec3 vNormal;
+            varying vec3 vWorld;
             varying vec4 vColor;
             void main() {
-                gl_Position = uViewProjection * uModel * vec4(aPosition, 1.0);
+                vec4 world = uModel * vec4(aPosition, 1.0);
+                gl_Position = uViewProjection * world;
+                vWorld = world.xyz;
                 vNormal = normalize(uNormal * aNormal);
                 vColor = aColor;
             }
         """.trimIndent()
+        /**
+         * iOS PiyakScene.make's lights, added up in linear light as SceneKit does and shown through
+         * the display's curve (see PLACE_VERTEX): ambient 330 of #FFF4E0, the directional key 650
+         * coming over the room's open right side, and an omni fill 120 at (4, 2, 5). SceneKit's
+         * physically based materials come out brighter than these lights alone: measured on the
+         * iOS 26 simulator, the chick and the lit wall take about 1.45 times the light. The key's
+         * shadows are not drawn.
+         */
         val ROOM_FRAGMENT = """
             precision mediump float;
             varying vec3 vNormal;
+            varying vec3 vWorld;
             varying vec4 vColor;
             uniform float uAlpha;
             void main() {
                 vec3 normal = normalize(vNormal);
                 if (!gl_FrontFacing) normal = -normal;
-                float key = max(dot(normal, normalize(vec3(-0.55, 0.85, 0.8))), 0.0);
-                float fill = max(dot(normal, normalize(vec3(0.9, 0.5, 0.3))), 0.0);
-                float hemisphere = 0.06 * (normal.y * 0.5 + 0.5);
-                vec3 light = vec3(0.54, 0.52, 0.50) + key * vec3(0.34, 0.34, 0.35) + fill * 0.12 + hemisphere;
-                gl_FragColor = vec4(vColor.rgb * light, vColor.a * uAlpha);
+                vec3 light = 1.45 * (vec3(0.330, 0.2995, 0.2480)
+                    + 0.65 * max(dot(normal, vec3(0.5230, 0.7993, 0.2960)), 0.0)
+                    + 0.12 * max(dot(normal, normalize(vec3(4.0, 2.0, 5.0) - vWorld)), 0.0));
+                gl_FragColor = vec4(vColor.rgb * pow(light, vec3(0.4545)), vColor.a * uAlpha);
             }
         """.trimIndent()
 
@@ -761,6 +838,25 @@ internal class RoomRenderer(
             precision mediump float;
             varying vec3 vColor;
             void main() { gl_FragColor = vec4(vColor, 1.0); }
+        """.trimIndent()
+        val DOT_VERTEX = """
+            attribute vec2 aPosition;
+            void main() { gl_Position = vec4(aPosition, 0.0, 1.0); }
+        """.trimIndent()
+        // Pixel positions run past mediump's precision on a tall screen.
+        val DOT_FRAGMENT = """
+            #ifdef GL_FRAGMENT_PRECISION_HIGH
+            precision highp float;
+            #else
+            precision mediump float;
+            #endif
+            uniform vec4 uGrid;
+            uniform vec4 uInk;
+            void main() {
+                vec2 offset = mod(gl_FragCoord.xy - uGrid.xy + 0.5 * uGrid.z, uGrid.z) - 0.5 * uGrid.z;
+                float cover = 1.0 - smoothstep(uGrid.w - 0.5, uGrid.w + 0.5, length(offset));
+                gl_FragColor = vec4(uInk.rgb, uInk.a * cover);
+            }
         """.trimIndent()
     }
 }

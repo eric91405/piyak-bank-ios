@@ -69,6 +69,22 @@ internal class SceneAssets private constructor(
         return groups.flatMap { (rig, instances) -> bake(rig, instances) } + shadow()
     }
 
+    /**
+     * A wearable's close-up as iPhone shows it (PiyakScene's icon scene): the chick alone in all it
+     * wears, with the item tried on, and no room or floor shadow. The chick stands where the room
+     * puts it, so the camera looks at it there from iOS's icon direction (2.1, 1.25, 7), with the
+     * icon's orthographic scale for its height, at the room's 0.72 scale.
+     */
+    fun closeUp(equipped: Map<String, String>): Composition {
+        val batches = character(equipped).filter { it.rig != "shadow" }
+        // The chick is 2.6 tall with its crest; a hat raises it a little.
+        val tall = if (equipped["headTop"] != null) 2.85f else 2.6f
+        val home = RoomChoreography.HOME
+        val target = floatArrayOf(home.x, tall / 2f * CHICK_SCALE, home.z)
+        val camera = floatArrayOf(target[0] + 2.1f, target[1] + 1.25f, target[2] + 7f)
+        return Composition(batches, rigs, Preview(emptyList(), camera, target, maxOf(1.48f, tall * .58f) * CHICK_SCALE))
+    }
+
     /** Moves a room piece from where it was exported to where this layout puts it. */
     private fun Instance.placed(slot: String, layout: RoomLayout): Instance {
         val shift = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
@@ -146,6 +162,10 @@ internal class SceneAssets private constructor(
     }
 
     companion object {
+        /** The room scales the chick to 0.72, as SceneKit does. */
+        const val CHICK_SCALE = .72f
+        /** The preview id for a wearable's close-up: the chick in all it wears; see [closeUp]. */
+        const val CLOSE_UP = "closeUp"
         const val STRIDE = 10
         @Volatile private var cached: SceneAssets? = null
         @Synchronized fun load(assets: AssetManager): SceneAssets {

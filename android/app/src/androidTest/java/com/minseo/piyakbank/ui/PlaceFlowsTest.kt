@@ -1,5 +1,7 @@
 package com.minseo.piyakbank.ui
 
+import androidx.test.platform.app.InstrumentationRegistry
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -98,14 +100,19 @@ class PlaceFlowsTest {
         assertNull("$what must not report an error", repository.ui.value.error)
         compose.waitForIdle()
     }
-    private fun dialogButton(label: String) = compose.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(isDialog()))
+    /** A button on a sheet or an alert (dialog windows), or on a confirmation popover (a popup window). */
+    private fun dialogButton(label: String) = compose.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(isDialog() or isPopup()))
+    /** The sheet's 닫기, a text button in its toolbar as on iPhone. */
+    private fun closeSheet() = compose.onNode(hasText("닫기") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
     private fun described(text: String) = compose.onNode(hasContentDescription(text, substring = true) and hasClickAction())
     private fun openPlaces() = described("삐약이가 지낼 곳 고르기").performScrollTo().performClick()
+    /** 갈 곳 is a popover beside its button; picking a spot closes it and opens what is there. */
     private fun openSpot(title: String) {
         described("삐약이가 갈 곳 고르기").performScrollTo().performClick()
         compose.onNodeWithText("어디로 갈까?").assertExists()
         described("$title.").performScrollTo().performClick()
         compose.waitForIdle()
+        compose.onNodeWithText("어디로 갈까?").assertDoesNotExist()
     }
     private fun placeRow(title: String) = compose.onNode(hasText(title) and hasClickAction() and hasAnyAncestor(isDialog()))
     private fun entries(prefix: String) = snapshot().data.ledger.filter { it.relatedId.startsWith(prefix) }
@@ -137,7 +144,12 @@ class PlaceFlowsTest {
         openPlaces()
         placeRow("텃밭 농장").performScrollTo().performClick()
         compose.onNodeWithText("텃밭 농장 열기").assertExists()
-        dialogButton("취소").performClick()
+        // As on iOS 26 the confirmation has no 취소 row: leaving it cancels, and the list stays open.
+        // The popover is a window over the sheet's, which Espresso's own back cannot pick: the key goes to it straight.
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
+        compose.onNodeWithText("텃밭 농장 열기").assertDoesNotExist()
+        compose.onNodeWithText("삐약이가 지낼 곳").assertExists()
         assertEquals(original.ledger, snapshot().data.ledger)
 
         placeRow("텃밭 농장").performScrollTo().performClick()
@@ -181,7 +193,7 @@ class PlaceFlowsTest {
 
         openSpot("자판기")
         compose.onNodeWithText("맛 도감 1 / ${SnackStall.all.size}").assertExists()
-        compose.onNodeWithContentDescription("닫기").performClick()
+        closeSheet()
         compose.onNodeWithText("자판기").assertDoesNotExist()
         assertEquals(saved.ledger, snapshot().data.ledger)
     }
@@ -205,29 +217,25 @@ class PlaceFlowsTest {
         compose.onNodeWithText("당근 자라는 중").assertExists()
         dialogButton("아직 자라는 중이에요").assertIsNotEnabled()
         compose.onNodeWithText("당근 씨앗 심기 · 150 P").assertDoesNotExist()
-        compose.onNodeWithContentDescription("닫기").performClick()
+        closeSheet()
         assertEquals(planted.ledger, snapshot().data.ledger)
     }
 
     /**
-     * A short window puts the room's own buttons just above the work controls, which is where the
-     * feedback of a purchase comes up. Real touch delivery matters: an enabled button can still
-     * sit under the banner, so this presses it while the banner is up instead of waiting it out.
+     * As on iPhone, planting is answered by the scene and a haptic alone: no banner comes up, so
+     * in a short window the room's own buttons are free at once, without waiting anything out.
      */
-    @Test fun feedbackAfterPlantingLeavesTheRoomButtonsFreeInAShortWindow() {
+    @Test fun plantingShowsNoBannerAndLeavesTheRoomButtonsFreeInAShortWindow() {
         launch(place = "farm", size = DpSize(411.dp, 600.dp)) { clock -> DomainEngine.unlockPlace(funded(clock), "farm", clock) }
         openSpot("내 텃밭")
         described("당근 씨앗, 150 P").performScrollTo().performClick()
         dialogButton("당근 씨앗 심기 · 150 P").assertIsEnabled().performClick()
         waitFor("planting") { state -> state.data.ledger.any { it.relatedId == "seed.carrot" } }
-        for (button in listOf("삐약이가 지낼 곳 고르기", "삐약이가 갈 곳 고르기")) {
-            val control = described(button).performScrollTo().assertIsEnabled().fetchSemanticsNode()
-            val feedback = compose.onNodeWithText("씨앗을 심었어요. 근무 타이머를 켜고 일하면 자라요.").assertExists().fetchSemanticsNode()
-            assertFalse("Transient feedback covers the touch target of: $button", feedback.boundsInRoot.overlaps(control.boundsInRoot))
-        }
+        compose.onNodeWithText("씨앗을 심었어요. 근무 타이머를 켜고 일하면 자라요.").assertDoesNotExist()
+        for (button in listOf("삐약이가 지낼 곳 고르기", "삐약이가 갈 곳 고르기")) described(button).performScrollTo().assertIsEnabled()
         openSpot("내 텃밭")
         compose.onNodeWithText("당근 자라는 중").assertExists()
-        compose.onNodeWithContentDescription("닫기").performClick()
+        closeSheet()
     }
 
     @Test fun theFurnitureSpotMovesTheFurnitureForFree() {
@@ -237,7 +245,7 @@ class PlaceFlowsTest {
         described("창가. 큰 가구는 창문 아래").performScrollTo().performClick()
         waitFor("choosing a layout") { it.settings.layouts == "room=window" }
         compose.onNodeWithText("큰 가구는 창문 아래, 소품은 왼쪽 앞. 고르면 바로 바뀌고 포인트는 들지 않아요.").assertExists()
-        compose.onNodeWithContentDescription("닫기").performClick()
+        closeSheet()
         compose.onNodeWithText("놓는 자리").assertDoesNotExist()
         val saved = snapshot()
         assertEquals(original.ledger, saved.data.ledger)
@@ -252,13 +260,14 @@ class PlaceFlowsTest {
         assertTrue("Fixture can afford the cheapest street prop", balance >= prop.price)
         openSpot("골목 소품 자리")
         compose.onNode(hasContentDescription(prop.name, substring = true) and hasClickAction() and hasAnyAncestor(isDialog())).performScrollTo().performClick()
-        compose.onNodeWithText("아이템 미리보기").assertExists()
-        compose.onNodeWithText("상점가 골목에 놓아 볼까요?").assertExists()
-        dialogButton("${prop.price.toLong().points()}로 구매").performClick()
-        dialogButton("구매하기").performClick()
+        compose.onNodeWithText("마음에 드나요?").assertExists()
+        // As on iPhone: 포인트로 데려오기 asks once in a popover beside it, then buys and sets it out.
+        dialogButton("포인트로 데려오기").performScrollTo().performClick()
+        compose.onNodeWithText("${prop.price.toLong().points()}로 데려올까요?").assertExists()
+        dialogButton("구매하고 꾸미기").performClick()
         waitFor("buying the prop") { state -> state.data.owned.any { it.catalogId == prop.id && it.equipped } }
         // Bought at the spot: the preview and the shelf both close so the place shows it.
-        compose.onNodeWithText("아이템 미리보기").assertDoesNotExist()
+        compose.onNodeWithText("마음에 드나요?").assertDoesNotExist()
         compose.onNodeWithText("골목 소품 자리").assertDoesNotExist()
         val saved = snapshot().data
         assertEquals(balance - prop.price, DomainEngine.balance(saved))

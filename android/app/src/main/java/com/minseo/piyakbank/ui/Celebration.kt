@@ -2,17 +2,21 @@ package com.minseo.piyakbank.ui
 
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,10 +25,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
@@ -34,9 +40,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.minseo.piyakbank.core.AchievementWatch
@@ -45,8 +55,12 @@ import com.minseo.piyakbank.core.Celebration
 import com.minseo.piyakbank.core.CelebrationQueue
 import com.minseo.piyakbank.core.OwnedItem
 import com.minseo.piyakbank.platform.UiState
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.sin
-import kotlin.random.Random
 import kotlinx.coroutines.delay
 
 /**
@@ -61,13 +75,16 @@ class CelebrationCenter : ViewModel() {
     /** Changes whenever the line may have moved, so the host looks again. */
     var pulse by mutableIntStateOf(0)
         private set
+    /** iOS waits 0.45 s after a card closes before the next one, and 0.7 s otherwise. */
+    val waitMillis: Long get() = if (afterCard) 450L else 700L
+    private var afterCard = false
 
     fun items(owned: List<OwnedItem>) { watch.items(owned); moved() }
     fun badges(stored: Set<String>?) { watch.badges(stored); moved() }
     fun hold(reason: Any, held: Boolean) { queue.hold(reason, held); moved() }
     fun showNext() { queue.showNext(); current = queue.current }
-    fun dismiss() { queue.dismiss(); moved() }
-    private fun moved() { current = queue.current; pulse++ }
+    fun dismiss() { queue.dismiss(); moved(afterCard = true) }
+    private fun moved(afterCard: Boolean = false) { this.afterCard = afterCard; current = queue.current; pulse++ }
 }
 
 internal val LocalCelebrations = staticCompositionLocalOf<CelebrationCenter?> { null }
@@ -113,7 +130,7 @@ internal fun CelebrationHost(center: CelebrationCenter, lively: Boolean, modifie
     val shown = center.current
     val pulse = center.pulse
     LaunchedEffect(pulse, shown == null) {
-        if (shown == null) { delay(700); center.showNext() }
+        if (shown == null) { delay(center.waitMillis); center.showNext() }
     }
     val context = LocalContext.current
     val accessibility = LocalAccessibilityManager.current
@@ -136,78 +153,146 @@ internal fun CelebrationHost(center: CelebrationCenter, lively: Boolean, modifie
     if (shown != null) last = shown
     BoxWithConstraints(modifier.fillMaxSize().safeDrawingPadding()) {
         val short = maxHeight < 480.dp
-        if (moving && shown != null) Confetti(shown, Modifier.fillMaxSize())
+        val top = if (short) 8.dp else maxHeight * .2f
+        // The burst starts from behind the emblem, 90 below the card's top, as on iPhone.
+        if (moving && shown != null) Confetti(shown, maxWidth / 2, top + 90.dp, Modifier.fillMaxSize())
         AnimatedVisibility(
             visible = shown != null,
-            modifier = Modifier.align(Alignment.TopCenter).padding(start = 24.dp, end = 24.dp, top = if (short) 8.dp else maxHeight * .2f),
-            enter = if (moving) fadeIn() + scaleIn(initialScale = .82f) else fadeIn(),
-            exit = if (moving) fadeOut() + scaleOut(targetScale = .92f) else fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter).padding(start = 32.dp, end = 32.dp, top = top),
+            // iOS: scale from half size with opacity on spring(response 0.42, damping 0.6), the same both
+            // ways; with reduced motion only the opacity on easeInOut 0.2. The fade does not bounce.
+            enter = if (moving) fadeIn(spring(stiffness = CARD_STIFFNESS)) + scaleIn(spring(dampingRatio = .6f, stiffness = CARD_STIFFNESS), initialScale = .5f)
+                else fadeIn(tween(200, easing = EaseInOut)),
+            exit = if (moving) fadeOut(spring(stiffness = CARD_STIFFNESS)) + scaleOut(spring(dampingRatio = .6f, stiffness = CARD_STIFFNESS), targetScale = .5f)
+                else fadeOut(tween(200, easing = EaseInOut)),
         ) {
-            last?.let { CelebrationCard(it, if (short) 60.dp else 90.dp, center::dismiss) }
+            last?.let { CelebrationCard(it, compact = short, center::dismiss) }
         }
     }
 }
 
+/** A spring with iOS `response` 0.42: (2π / 0.42)². */
+private const val CARD_STIFFNESS = 224f
+
+/**
+ * iOS CelebrationOverlay.card: a plain button, so a touch shows no ripple. `compact` shrinks the
+ * emblem in a short window (landscape phone), where the card would not fit otherwise.
+ */
 @Composable
-private fun CelebrationCard(celebration: Celebration, emblem: Dp, onDismiss: () -> Unit) {
+private fun CelebrationCard(celebration: Celebration, compact: Boolean, onDismiss: () -> Unit) {
     val line = LocalSticker.current.line
     Column(
+        // The 5-point shadow falls outside the 320 card, as on iPhone.
         Modifier.widthIn(max = 320.dp).fillMaxWidth()
-            // The hard shadow falls outside the card; keep it inside the animated bounds.
-            .padding(end = 6.dp, bottom = 6.dp)
             .sticker(MaterialTheme.colorScheme.surface, radius = 28.dp, depth = 5.dp)
             .clip(RoundedCornerShape(28.dp))
-            .clickable(onClickLabel = "닫기", role = Role.Button, onClick = onDismiss)
+            .clickable(interactionSource = null, indication = null, onClickLabel = "닫기", role = Role.Button, onClick = onDismiss)
             .semantics { liveRegion = LiveRegionMode.Polite; contentDescription = celebration.announcement }
             .padding(horizontal = 22.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(celebration.tag, style = MaterialTheme.typography.labelLarge, color = Sunflower,
-            modifier = Modifier.rotate(-3f).background(WarmInk, RoundedCornerShape(50)).border(2.dp, line, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 5.dp))
+        // Jua 13 on an ink tag with corners of 8, tilted.
+        Text(celebration.tag, style = MaterialTheme.typography.labelMedium, color = Sunflower,
+            modifier = Modifier.rotate(-3f).background(WarmInk, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
         when (celebration) {
-            is Celebration.Badge -> Box(Modifier.size(emblem).stickerShape(Sunflower, line, emblem / 2, 3.dp), contentAlignment = Alignment.Center) {
-                Icon(milestoneIcon(celebration.milestone), null, Modifier.size(emblem * .5f), tint = WarmInk)
+            // An 88 yellow coin with a 3-point outline and shadow; the symbol is 38-point bold.
+            is Celebration.Badge -> {
+                val emblem = if (compact) 60.dp else 88.dp
+                Box(Modifier.size(emblem).stickerShape(Sunflower, line, emblem / 2, depth = 3.dp, width = 3.dp), contentAlignment = Alignment.Center) {
+                    Icon(milestoneIcon(celebration.milestone), null, Modifier.size(emblem * .48f), tint = WarmInk)
+                }
             }
-            is Celebration.Item -> Box(Modifier.size(emblem).stickerShape(Lavender, line, emblem / 2, 3.dp), contentAlignment = Alignment.Center) {
-                AssetPicture(celebration.id.replace('.', '_'), Modifier.fillMaxSize().padding(emblem * .12f))
+            // The 92 picture with 6 around it on a lilac circle, outlined and without a shadow.
+            is Celebration.Item -> {
+                val emblem = if (compact) 70.dp else 104.dp
+                Box(Modifier.size(emblem).stickerShape(Lavender, line, emblem / 2, depth = 0.dp, width = 3.dp), contentAlignment = Alignment.Center) {
+                    AssetPicture(celebration.id.replace('.', '_'), Modifier.fillMaxSize().padding(emblem * 6f / 104f))
+                }
             }
         }
-        Text(celebration.title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-        Text(celebration.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        // Two lines at most, shrinking to 70 % before a cut, as iOS minimumScaleFactor(0.7).
+        BasicText(
+            celebration.title, Modifier.fillMaxWidth(),
+            style = TextStyle(fontFamily = Jua, fontSize = 24.sp, lineHeight = 1.25.em, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface),
+            maxLines = 2, autoSize = TextAutoSize.StepBased(minFontSize = 16.8.sp, maxFontSize = 24.sp, stepSize = .2.sp),
+        )
+        Text(celebration.detail, style = FormSubheadline, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 
 private val ConfettiColors = listOf(Sunflower, Peach, Mint, Lavender, Color(0xFFFF8FB1), Color(0xFF7FB2EC))
 
-private class Piece(val x: Float, val wait: Float, val fall: Float, val sway: Float, val spin: Float, val turn: Float, val width: Float, val height: Float, val color: Color)
+/** One paper bit, in iOS points and radians: its throw, spin, starting angle, size and colour. */
+private class Piece(val dx: Float, val dy: Float, val spin: Float, val angle: Float, val width: Float, val height: Float, val color: Color, val round: Boolean)
 
-/** Paper pieces falling once from the top. Drawn only; a touch goes through to what is underneath. */
-@Composable
-private fun Confetti(seed: Any, modifier: Modifier = Modifier) {
-    val pieces = remember(seed) {
-        val random = Random(seed.hashCode())
-        List(56) {
-            Piece(x = random.nextFloat(), wait = random.nextFloat() * .5f, fall = .45f + random.nextFloat() * .4f,
-                sway = 6f + random.nextFloat() * 16f, spin = 120f + random.nextFloat() * 300f, turn = random.nextFloat() * 360f,
-                width = 6f + random.nextFloat() * 5f, height = 9f + random.nextFloat() * 6f, color = ConfettiColors[it % ConfettiColors.size])
-        }
+/** iOS ConfettiBurst's pieces from the same seed, so the burst spreads exactly as on iPhone. */
+private val Pieces: List<Piece> by lazy {
+    val random = SplitMix(0x9E3779B9uL)
+    List(56) { i ->
+        val heading = i / 56.0 * 2 * PI + random.next(-.12, .12)
+        val speed = random.next(260.0, 620.0)
+        // Thrown out and a little up: gravity brings them down past the card.
+        val dx = cos(heading) * speed
+        val dy = sin(heading) * speed * .8 - 260
+        val round = i % 4 == 0
+        val width = if (round) 9.0 else random.next(8.0, 12.0)
+        val height = if (round) 9.0 else random.next(12.0, 18.0)
+        Piece(dx.toFloat(), dy.toFloat(), spin = random.next(-7.0, 7.0).toFloat(), angle = random.next(0.0, PI).toFloat(),
+            width = width.toFloat(), height = height.toFloat(), color = ConfettiColors[i % ConfettiColors.size], round = round)
     }
+}
+
+/** iOS SplitMix: a tiny repeatable random source. */
+private class SplitMix(private var state: ULong) {
+    fun next(low: Double, high: Double): Double {
+        state += 0x9E3779B97F4A7C15uL
+        var z = state
+        z = (z xor (z shr 30)) * 0xBF58476D1CE4E5B9uL
+        z = (z xor (z shr 27)) * 0x94D049BB133111EBuL
+        z = z xor (z shr 31)
+        return low + (z shr 11).toDouble() / (1uL shl 53).toDouble() * (high - low)
+    }
+}
+
+/**
+ * Sticker-coloured paper bits that pop out from (`originX`, `originY`) and fall, as iOS
+ * ConfettiBurst: air slows the throw, gravity keeps pulling, each bit turns over as it falls,
+ * and all fade from 1.7 s to 2.6 s. Drawn only; a touch goes through to what is underneath.
+ */
+@Composable
+private fun Confetti(seed: Any, originX: Dp, originY: Dp, modifier: Modifier = Modifier) {
     var seconds by remember(seed) { mutableFloatStateOf(0f) }
     LaunchedEffect(seed) {
         val start = withFrameNanos { it }
         while (seconds < CONFETTI_SECONDS) seconds = (withFrameNanos { it } - start) / 1_000_000_000f
     }
     Canvas(modifier) {
-        if (seconds >= CONFETTI_SECONDS) return@Canvas
-        val fade = ((CONFETTI_SECONDS - seconds) / .6f).coerceIn(0f, 1f)
-        pieces.forEach { piece ->
-            val t = seconds - piece.wait
-            if (t <= 0f) return@forEach
-            val x = piece.x * size.width + sin(t * 3f + piece.turn) * piece.sway.dp.toPx()
-            val y = -16.dp.toPx() + t * piece.fall * size.height
-            val w = piece.width.dp.toPx(); val h = piece.height.dp.toPx()
-            rotate(piece.turn + t * piece.spin, Offset(x, y)) {
-                drawRect(piece.color.copy(alpha = fade), Offset(x - w / 2, y - h / 2), Size(w, h))
+        val t = seconds
+        if (t >= CONFETTI_SECONDS) return@Canvas
+        val drag = (1 - exp(-2.2f * t)) / 2.2f
+        val fade = if (t < 1.7f) 1f else max(0f, 1 - (t - 1.7f) / (CONFETTI_SECONDS - 1.7f))
+        val point = 1.dp.toPx()
+        val outline = Stroke(1.5f * point)
+        val ox = originX.toPx(); val oy = originY.toPx()
+        Pieces.forEach { piece ->
+            val x = ox + piece.dx * drag * point
+            val y = oy + (piece.dy * drag + 520 * t * t / 2) * point
+            val w = piece.width * point; val h = piece.height * point
+            val topLeft = Offset(-w / 2, -h / 2); val extent = Size(w, h)
+            val turn = if (piece.round) 1f else abs(cos(piece.spin * t * .7f)) * .85f + .15f
+            withTransform({
+                translate(x, y)
+                rotate(Math.toDegrees((piece.angle + piece.spin * t).toDouble()).toFloat(), pivot = Offset.Zero)
+                scale(1f, turn, pivot = Offset.Zero)
+            }) {
+                if (piece.round) {
+                    drawOval(piece.color, topLeft, extent, alpha = fade)
+                    drawOval(WarmInk, topLeft, extent, alpha = fade, style = outline)
+                } else {
+                    val corner = CornerRadius(2.5f * point)
+                    drawRoundRect(piece.color, topLeft, extent, corner, alpha = fade)
+                    drawRoundRect(WarmInk, topLeft, extent, corner, alpha = fade, style = outline)
+                }
             }
         }
     }

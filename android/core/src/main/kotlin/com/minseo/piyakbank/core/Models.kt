@@ -39,11 +39,12 @@ data class AppState(
 )
 
 @Suppress("EnumEntryName")
+/** `label` is the slot's name on screen, the same words as iOS `DecorSlot.title`. */
 enum class DecorSlot(val isRoom: Boolean, val label: String, val outdoorPlace: String? = null) {
-    bg(true, "배경"), wallDeco(true, "벽 장식"), bigFurniture(true, "가구"),
+    bg(true, "방 테마"), wallDeco(true, "벽 장식"), bigFurniture(true, "가구"),
     floorProp(true, "소품"), rug(true, "러그"), headTop(false, "모자"),
-    eyes(false, "안경"), headband(false, "머리 장식"), neck(false, "목 장식"),
-    bodyFront(false, "의상"),
+    eyes(false, "안경"), headband(false, "머리띠"), neck(false, "목 장식"),
+    bodyFront(false, "옷"),
     // One prop of its own for each outdoor place; it is only seen there.
     streetProp(false, "골목 소품", "street"), farmProp(false, "텃밭 소품", "farm"),
     roofProp(false, "옥상 소품", "roof"), campProp(false, "캠핑 소품", "camp");
@@ -62,7 +63,7 @@ data class CatalogItem(
 
 enum class ErrorCode(val messageKorean: String) {
     INVALID_WAGE("시급은 1원부터 1,000,000원까지 입력해 주세요."),
-    INVALID_RECORD("시간과 시급을 확인해 주세요. 기록은 미래이거나 겹칠 수 없어요."),
+    INVALID_RECORD("시간과 시급을 확인해 주세요. 구간은 겹칠 수 없고, 시급은 0~1,000,000원까지 입력할 수 있어요."),
     CORRUPT_STATE("저장된 기록을 읽지 못했어요. 원본은 보존되니 지원팀에 문의해 주세요."),
     ALREADY_WORKING("이미 진행 중인 근무가 있어요."),
     NO_ACTIVE_SESSION("진행 중인 근무가 없어요."),

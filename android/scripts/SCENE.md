@@ -135,8 +135,11 @@ When the shared scene source changes, also run `scripts/GenerateAssets.swift` to
 refresh the iOS/watchOS thumbnails, mascots, icons and source fingerprint. Copy the
 97 refreshed iOS `thumb_*.imageset/image.png` files to Android's
 `app/src/main/assets/thumbs/` (the 16 `snack_` and `crop_` pictures there are the
-export tool's own), and refresh the app and Wear `piyak_icon.png` copies
-from the generated iOS app icon, and keep `launcher_colors.xml` at the middle of the
+export tool's own), refresh the app and Wear `piyak_icon.png` copies
+from the generated iOS app icon, refresh the widget's `drawable-nodpi/widget_mascot.png`
+from `AppMascot.imageset/image.png`, cropped to the chick's opaque bounds with a few
+pixels of margin and resampled to 420 px tall (then recapture `widget_preview.png` as
+`layout/widget_bank_preview.xml` describes), and keep `launcher_colors.xml` at the middle of the
 icon's own background so the adaptive icon's edge does not show a seam. Shared portrait renderer changes must also bump
 `WatchPortrait.rendererVersion` so Apple Watch does not retain old artwork.
 

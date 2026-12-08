@@ -10,12 +10,14 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -79,7 +81,15 @@ internal object PhotoPrint {
     const val HEIGHT = 1200
     private const val MARGIN = 48f
     private const val FOOT = 196f
-    private const val INK = 0xFF382C29.toInt()
+    /** PB.C.line and PB.C.ink. */
+    private const val INK = 0xFF2B2A3F.toInt()
+    /** The ink at 60 % over the white card. */
+    private const val DAY_INK = 0xFF807F8C.toInt()
+    /** iOS footnote semibold: the system sans at weight 600 where the platform has weights, else its medium face. */
+    private val DAY_FACE: Typeface by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) Typeface.create(Typeface.DEFAULT, 600, false)
+        else Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
     val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy년 M월 d일", Locale.KOREAN)
 
     fun framed(picture: Bitmap, title: String, day: String, typeface: Typeface = Typeface.DEFAULT_BOLD): Bitmap {
@@ -104,16 +114,19 @@ internal object PhotoPrint {
         paint.style = Paint.Style.STROKE; paint.strokeWidth = 7.5f; paint.color = INK
         canvas.drawRoundRect(frame, 48f, 48f, paint)
 
-        paint.style = Paint.Style.FILL; paint.typeface = typeface
+        // As the iPhone's print at three times its size: the day in the system font, semibold, ink at 60 % on the white card.
+        paint.style = Paint.Style.FILL
         val line = MARGIN + HEIGHT + 82f
-        paint.textAlign = Paint.Align.RIGHT; paint.textSize = 40f; paint.color = 0xFF6F655E.toInt()
+        paint.typeface = DAY_FACE; paint.fontFeatureSettings = "tnum"
+        paint.textAlign = Paint.Align.RIGHT; paint.textSize = 39f; paint.color = DAY_INK
         canvas.drawText(day, MARGIN + WIDTH - 12f, line, paint)
         // The place keeps to its side of the day, however long its name.
         val room = WIDTH - 24f - paint.measureText(day) - 36f
-        paint.textAlign = Paint.Align.LEFT; paint.textSize = 54f; paint.color = INK
+        paint.typeface = typeface; paint.fontFeatureSettings = null
+        paint.textAlign = Paint.Align.LEFT; paint.textSize = 60f; paint.color = INK
         while (paint.textSize > 30f && paint.measureText(title) > room) paint.textSize -= 2f
         canvas.drawText(title, MARGIN + 12f, line, paint)
-        paint.textSize = 36f; paint.color = 0xFFE3A82B.toInt()
+        paint.textSize = 39f; paint.color = 0xFFE3A82B.toInt()
         canvas.drawText("삐약뱅크", MARGIN + 12f, line + 62f, paint)
         return print
     }
@@ -138,14 +151,24 @@ internal class PhotoViewModel(application: Application) : AndroidViewModel(appli
     private val mutable = MutableStateFlow(PhotoStatus())
     val status: StateFlow<PhotoStatus> = mutable
 
-    /** A picture of the place becomes the print on show. Main thread, like every call here. */
-    fun develop(picture: Bitmap, title: String, day: LocalDate, typeface: Typeface = Typeface.DEFAULT_BOLD) {
+    /**
+     * A picture of the place becomes the print on show. Main thread, like every call here.
+     * `revealAfterMillis`: the print shows no sooner than this after the call, so the pose and
+     * the flash are seen first (0.7 s on iPhone). Kept here so a rotation does not lose the photo.
+     */
+    fun develop(picture: Bitmap, title: String, day: LocalDate, typeface: Typeface = Typeface.DEFAULT_BOLD, revealAfterMillis: Long = 0L) {
         if (mutable.value.writing) return
+        val asked = System.nanoTime()
         viewModelScope.launch {
             val print = withContext(Dispatchers.Default) { PhotoPrint.framed(picture, title, day.format(PhotoPrint.DAY), typeface) }
+            val left = revealAfterMillis - (System.nanoTime() - asked) / 1_000_000
+            if (left > 0) delay(left)
             if (!mutable.value.writing) mutable.value = PhotoStatus(print, title, day)
         }
     }
+
+    /** The failed save was seen: its alert closes and the print stays open to try again. */
+    fun dismissFailure() = mutable.update { if (it.result == PhotoResult.FAILED) it.copy(result = null) else it }
 
     fun close() { if (!mutable.value.writing) mutable.value = PhotoStatus() }
 

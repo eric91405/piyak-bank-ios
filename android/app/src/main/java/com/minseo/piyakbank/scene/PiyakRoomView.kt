@@ -1,5 +1,6 @@
 package com.minseo.piyakbank.scene
 
+import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.content.Context
 import android.content.BroadcastReceiver
@@ -18,6 +19,7 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.TextView
 import com.minseo.piyakbank.core.Crop
@@ -45,7 +47,7 @@ class PiyakRoomView(context: Context) : FrameLayout(context) {
      * outdoor place. `onBreak` is a paused shift; `wide` the taller view from further back.
      */
     data class Stage(val place: String = Places.DEFAULT, val layouts: String = "", val onBreak: Boolean = false,
-                     val garden: Garden? = null, val wide: Boolean = false)
+                     val garden: Garden? = null, val wide: Boolean = false, val home: Boolean = false)
 
     var onInteraction: (() -> Unit)? = null
     var onActivityChanged: ((String) -> Unit)? = null
@@ -55,6 +57,13 @@ class PiyakRoomView(context: Context) : FrameLayout(context) {
             field = value
             renderer.backdrop = floatArrayOf(Color.red(value) / 255f, Color.green(value) / 255f, Color.blue(value) / 255f)
             fallback.setBackgroundColor(value)
+            requestFrame()
+        }
+    /** The paper's dots under a room (see RoomRenderer.dots), or null. */
+    var dots: FloatArray? = null
+        set(value) {
+            field = value
+            renderer.dots = value
             requestFrame()
         }
     var onRenderError: ((String) -> Unit)? = null
@@ -96,6 +105,20 @@ class PiyakRoomView(context: Context) : FrameLayout(context) {
     private var planted: Garden? = null
     private val outdoors get() = preview == null && Places.find(stage.place)?.isOutdoor == true
     private var frameQueued = false
+    /**
+     * Turning and zooming by touch, as SceneKit's camera control allows only on an item's close-up.
+     * The home and shop rooms take taps alone, as on iOS: a drag over them scrolls the page instead.
+     */
+    var inspectable = false
+        set(value) {
+            if (field == value) return
+            field = value
+            renderer.free = value
+            if (!value) { inspected = null; resetCamera() }
+        }
+    /** The last turn, zoom and reset count asked for by [inspect], and the move under way to them. */
+    private var inspected: Triple<Float, Float, Int>? = null
+    private var inspection: ValueAnimator? = null
     private var tapRecognized = false
     private var multiTouchGesture = false
     private val frame = object : Runnable {
@@ -111,10 +134,10 @@ class PiyakRoomView(context: Context) : FrameLayout(context) {
         override fun onDown(event: MotionEvent) = true
         override fun onSingleTapUp(event: MotionEvent): Boolean { tapRecognized = true; return true }
         override fun onScroll(first: MotionEvent?, second: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
-            if (!scale.isInProgress) rotateBy(-distanceX * .18f)
-            return true
+            if (inspectable && !scale.isInProgress) rotateBy(-distanceX * .18f)
+            return inspectable
         }
-        override fun onDoubleTap(event: MotionEvent): Boolean { resetCamera(); return true }
+        override fun onDoubleTap(event: MotionEvent): Boolean { if (inspectable) resetCamera(); return inspectable }
     })
     private val scale = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean { zoomBy(detector.scaleFactor); return true }
@@ -166,7 +189,8 @@ class PiyakRoomView(context: Context) : FrameLayout(context) {
                     val composition = if (outside) {
                         val places = PlaceAssets.load(assets)
                         SceneAssets.Composition(places.world(place, selected["${place}Prop"], assets) + rooms.character(selected), rooms.rigs, null, places.scenery(place, assets))
-                    } else rooms.compose(selected, previewItemId, place, layout)
+                    } else if (previewItemId == SceneAssets.CLOSE_UP) rooms.closeUp(selected)
+                    else rooms.compose(selected, previewItemId, place, layout)
                     main.post {
                         if (token == generation.get() && !renderFailed) {
                             renderer.pending.set(composition)
@@ -246,17 +270,49 @@ class PiyakRoomView(context: Context) : FrameLayout(context) {
         onInteraction?.invoke()
     }
 
+    /** A drag turns the close-up with no limit, as SceneKit's camera control does. */
     fun rotateBy(degrees: Float) {
-        if (!degrees.isFinite()) return
-        renderer.heading = (renderer.heading + degrees).coerceIn(-65f, 65f); requestFrame()
+        if (!inspectable || !degrees.isFinite()) return
+        inspection?.cancel()
+        renderer.heading += degrees; requestFrame()
     }
 
     fun zoomBy(factor: Float) {
-        if (!factor.isFinite() || factor <= 0) return
-        renderer.zoom = (renderer.zoom * factor).coerceIn(.72f, 1.6f); requestFrame()
+        if (!inspectable || !factor.isFinite() || factor <= 0) return
+        inspection?.cancel()
+        renderer.zoom = (renderer.zoom * factor).coerceIn(.7f, 1.6f); requestFrame()
     }
 
-    fun resetCamera() { renderer.heading = 0f; renderer.zoom = 1f; requestFrame() }
+    /**
+     * The item sheet's turn (degrees, any amount) and zoom (0.7 to 1.6), as on iOS: from the pose
+     * in view, eased in and out over 0.24 s; at once the first time and when animations are off.
+     * A new `reset` count moves back even when the asked values are the same as before.
+     */
+    fun inspect(yaw: Float, zoom: Float, reset: Int) {
+        if (!inspectable || !yaw.isFinite() || !zoom.isFinite()) return
+        val target = Triple(yaw, zoom.coerceIn(.7f, 1.6f), reset)
+        if (target == inspected) return
+        val first = inspected == null
+        inspected = target
+        inspection?.cancel(); inspection = null
+        val fromYaw = renderer.heading
+        val fromZoom = renderer.zoom
+        if (first || !canRender()) { renderer.heading = target.first; renderer.zoom = target.second; requestFrame(); return }
+        // ValueAnimator follows the system animator scale: with animations removed it ends at once.
+        inspection = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = INSPECTION_MS
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { animator ->
+                val t = animator.animatedValue as Float
+                renderer.heading = fromYaw + (target.first - fromYaw) * t
+                renderer.zoom = fromZoom + (target.second - fromZoom) * t
+                requestFrame()
+            }
+            start()
+        }
+    }
+
+    fun resetCamera() { inspection?.cancel(); inspection = null; renderer.heading = 0f; renderer.zoom = 1f; requestFrame() }
     fun onHostResume() { resumed = true; refreshRendering() }
     fun onHostPause() { resumed = false; refreshRendering() }
 
@@ -273,6 +329,8 @@ class PiyakRoomView(context: Context) : FrameLayout(context) {
     }
     override fun onDetachedFromWindow() {
         removeFrames()
+        // A move under way lands where it was going.
+        inspection?.end(); inspection = null
         if (surfaceResumed) { gl?.onPause(); surfaceResumed = false }
         if (registered) {
             context.unregisterReceiver(powerReceiver)
@@ -297,7 +355,7 @@ class PiyakRoomView(context: Context) : FrameLayout(context) {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) multiTouchGesture = false
         if (event.pointerCount > 1) multiTouchGesture = true
         tapRecognized = false
-        scale.onTouchEvent(event)
+        if (inspectable) scale.onTouchEvent(event)
         // Both detectors need the complete pointer stream: skipping events
         // during a pinch can make the final UP look like a one-finger tap.
         gestures.onTouchEvent(event)
@@ -316,7 +374,7 @@ class PiyakRoomView(context: Context) : FrameLayout(context) {
         val warm = Build.VERSION.SDK_INT >= 29 && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
         animated = requestedAnimation && animatorEnabled && !power.isPowerSaveMode && !warm
         renderer.configuration = RoomRenderer.Configuration(equipment.orEmpty(), animated, working, stage.onBreak,
-            Rooms.layout(stage.place, stage.layouts), planted?.let { PlaceChoreography.Growing(it.crop, it.name, it.stage) }, stage.wide)
+            Rooms.layout(stage.place, stage.layouts), planted?.let { PlaceChoreography.Growing(it.crop, it.name, it.stage) }, stage.wide, stage.home)
         renderer.resetClock = true
         refreshRendering()
     }
@@ -341,6 +399,8 @@ class PiyakRoomView(context: Context) : FrameLayout(context) {
         // 42 ms = at most 23.81 requested frames/s. Dirty-mode never renders a
         // hidden continuous loop. This worker performs no Android/GPU rendering.
         private const val FRAME_DELAY_MS = 42L
+        /** iOS ItemDetailSheet: SCNTransaction of 0.24 s, ease in and out. */
+        private const val INSPECTION_MS = 240L
         private val loader = Executors.newSingleThreadExecutor { task -> Thread(task, "Piyak-scene-assets").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
     }
 }

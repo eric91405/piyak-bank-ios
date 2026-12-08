@@ -1,6 +1,7 @@
 package com.minseo.piyakbank.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -17,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -36,17 +36,22 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.max
 import kotlin.math.min
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.platform.LocalDensity
 
 /** The parts of the sticker look that follow light and dark mode: outlines with their hard shadow, and the empty part of a progress bar. */
 internal data class StickerColors(val line: Color, val track: Color)
@@ -117,12 +122,34 @@ internal fun Modifier.stickerPanel(radius: Dp = 28.dp, depth: Dp = 4.dp): Modifi
 /** Mint paper with small dots, behind the room. */
 internal fun Modifier.dotPaper(): Modifier = drawBehind {
     drawRect(Mint)
-    val step = 20.dp.toPx(); val radius = 1.6.dp.toPx(); val dot = WarmInk.copy(alpha = .13f)
-    var x = 10.dp.toPx()
+    val step = DotStep.toPx(); val radius = DotRadius.toPx(); val dot = WarmInk.copy(alpha = .13f)
+    var x = DotFirst.toPx()
     while (x < size.width) {
-        var y = 10.dp.toPx()
+        var y = DotFirst.toPx()
         while (y < size.height) { drawCircle(dot, radius, Offset(x, y)); y += step }
         x += step
+    }
+}
+
+private val DotStep = 20.dp
+private val DotFirst = 10.dp
+private val DotRadius = 1.6.dp
+
+/**
+ * Where dotPaper's dots fall on a 3D view placed `at` inside the paper, for PiyakRoomView.dots: the
+ * view covers the paper, while on iPhone the paper shows through SceneKit's clear background.
+ */
+@Composable
+internal fun dotGrid(at: DpOffset?): FloatArray? {
+    val density = LocalDensity.current
+    return remember(at, density) {
+        at?.let { offset ->
+            with(density) {
+                val step = DotStep.toPx()
+                fun first(edge: Dp) = ((DotFirst - edge).toPx() % step + step) % step
+                floatArrayOf(first(offset.x), first(offset.y), step, DotRadius.toPx())
+            }
+        }
     }
 }
 
@@ -138,8 +165,7 @@ internal fun StickerBox(
 }
 
 /**
- * The sticker button. Pressing pushes it into its shadow. A disabled one fades towards the
- * page instead of turning translucent, so its shadow never shows through it.
+ * The sticker button. Pressing pushes it into its shadow; a disabled one turns translucent, as on iPhone.
  */
 @Composable
 internal fun GameButton(
@@ -148,33 +174,37 @@ internal fun GameButton(
     contentPadding: PaddingValues? = null,
     /** A smaller one for a panel or a dialog. */
     small: Boolean = false,
+    /** A rounder corner than usual, such as half the size for a round button. */
+    corner: Dp? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val radius = if (small) 14.dp else 18.dp
+    val radius = corner ?: if (small) 14.dp else 18.dp
     val depth = if (small) 3.dp else 4.dp
     val sink = depth - 1.dp
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val push by animateFloatAsState(if (pressed && enabled) 1f else 0f, tween(90), label = "press")
-    val page = MaterialTheme.colorScheme.background
+    // iOS GameButtonStyle: a 0.1-second ease-out press into the shadow, no ripple, and 45 % opacity when disabled.
+    val push by animateFloatAsState(if (pressed && enabled) 1f else 0f, tween(100, easing = LinearOutSlowInEasing), label = "press")
     val line = LocalSticker.current.line
-    fun faded(value: Color) = if (enabled) value else lerp(value, page, .55f)
     Row(
         modifier
             .minimumInteractiveComponentSize()
-            .graphicsLayer { val moved = sink.toPx() * push; translationX = moved; translationY = moved }
-            .stickerShape(faded(color), faded(line), radius, depth - sink * push, shade = faded(shade ?: line))
+            .graphicsLayer { val moved = sink.toPx() * push; translationX = moved; translationY = moved; alpha = if (enabled) 1f else .45f }
+            .stickerShape(color, line, radius, depth - sink * push, shade = shade ?: line)
             .clip(RoundedCornerShape(radius))
-            .clickable(interactionSource = interaction, indication = ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
-            .defaultMinSize(minWidth = if (small) 44.dp else 58.dp, minHeight = if (small) 40.dp else 44.dp)
-            .padding(contentPadding ?: if (small) PaddingValues(horizontal = 13.dp, vertical = 8.dp) else PaddingValues(horizontal = 16.dp, vertical = 12.dp)),
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .defaultMinSize(minWidth = if (small) 44.dp else 58.dp, minHeight = if (small) 40.dp else 54.dp)
+            .padding(contentPadding ?: if (small) PaddingValues(horizontal = 13.dp, vertical = 8.dp) else PaddingValues(horizontal = 14.dp, vertical = 15.dp)),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        OnSticker(color, if (enabled) contentColor else lerp(contentColor, faded(color), .55f)) {
-            ProvideTextStyle((if (small) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium).copy(textAlign = TextAlign.Center)) { content() }
+        OnSticker(color, contentColor) {
+            ProvideTextStyle((if (small) MaterialTheme.typography.labelLarge else ButtonText).copy(textAlign = TextAlign.Center)) { content() }
         }
     }
 }
+
+/** iOS GameButtonStyle's label: Jua 19 on a 24-point line. */
+internal val ButtonText = TextStyle(fontFamily = Jua, fontSize = 19.sp, lineHeight = 24.sp)
 
 /** The plain white sticker button: a second choice next to the yellow one. */
 @Composable
@@ -190,7 +220,7 @@ internal fun DarkButton(onClick: () -> Unit, modifier: Modifier = Modifier, enab
 
 /** An outlined progress bar. */
 @Composable
-internal fun StickerProgress(value: Float, modifier: Modifier = Modifier, fill: Color = Sunflower, height: Dp = 12.dp, track: Color = LocalSticker.current.track) {
+internal fun StickerProgress(value: Float, modifier: Modifier = Modifier, fill: Color = Sunflower, height: Dp = 10.dp, track: Color = LocalSticker.current.track) {
     val line = LocalSticker.current.line
     val fraction = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
     Canvas(modifier.fillMaxWidth().height(height).semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) }) {
@@ -208,9 +238,9 @@ internal fun StickerProgress(value: Float, modifier: Modifier = Modifier, fill: 
 /** A small flat label such as a price or a state: Jua on a fill with a thin outline. */
 @Composable
 internal fun StickerTag(text: String, color: Color = MaterialTheme.colorScheme.surface, icon: ImageVector? = null, modifier: Modifier = Modifier) {
-    Row(modifier.sticker(color, radius = 12.dp, depth = 0.dp, width = 2.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+    Row(modifier.sticker(color, radius = 10.dp, depth = 0.dp, width = 2.dp).padding(horizontal = 9.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) Icon(icon, null, Modifier.size(16.dp), tint = inkOn(color))
+        if (icon != null) Icon(icon, null, Modifier.size(13.dp), tint = inkOn(color))
         Text(text, style = MaterialTheme.typography.labelMedium, color = inkOn(color))
     }
 }
@@ -219,18 +249,22 @@ internal fun StickerTag(text: String, color: Color = MaterialTheme.colorScheme.s
 @Composable
 internal fun StickerTabBar(tabs: List<Pair<String, ImageVector>>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val line = LocalSticker.current.line
+    val haptics = LocalHapticFeedback.current
     Row(modifier.fillMaxWidth().sticker(radius = 22.dp, depth = 4.dp).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         tabs.forEachIndexed { index, (title, icon) ->
             val current = index == selected
             val shape = RoundedCornerShape(14.dp)
             Column(
-                Modifier.weight(1f).heightIn(min = 52.dp)
+                Modifier.weight(1f).heightIn(min = 48.dp)
                     .then(if (current) Modifier.stickerShape(Sunflower, line, 14.dp, 0.dp, 2.dp) else Modifier)
-                    .clip(shape).selectable(selected = current, role = Role.Tab, onClick = { onSelect(index) }).padding(vertical = 5.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                    .clip(shape).selectable(selected = current, role = Role.Tab, interactionSource = null, indication = null, onClick = {
+                        if (!current) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        onSelect(index)
+                    }).padding(vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             ) {
                 val tint = if (current) WarmInk else MaterialTheme.colorScheme.onSurface
-                Icon(icon, null, Modifier.size(22.dp), tint = tint)
+                Icon(icon, null, Modifier.size(20.dp), tint = tint)
                 Text(title, style = MaterialTheme.typography.labelSmall, color = tint, textAlign = TextAlign.Center, maxLines = 2)
             }
         }

@@ -114,11 +114,19 @@ class WorkInsightFlowsTest {
     private fun verticalList() = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex) and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
     private fun tab(text: String) = compose.onNode(hasText(text) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
     private fun inSheet(text: String) = compose.onNode(hasText(text) and hasClickAction() and hasAnyAncestor(isDialog()))
+    /** A row of 급여 계산 wherever it is shown: the record tab's sheet or the settings tab's pushed page. */
+    private fun row(text: String) = compose.onNode(hasText(text) and hasClickAction())
+    /** A choice of the open iOS menu; a long menu (월급날 has 32) scrolls to it first. */
+    private fun choose(text: String) {
+        val item = hasText(text) and hasClickAction() and hasAnyAncestor(isPopup())
+        if (compose.onAllNodes(item and hasAnyAncestor(hasScrollAction())).fetchSemanticsNodes().isNotEmpty()) compose.onNode(item).performScrollTo()
+        compose.onNode(item).performClick()
+    }
     private fun insights(): PayInsights = repository.ui.value.let { PayInsights.of(it.data!!, it.settings.pay, it.now, ZoneId.systemDefault()) }
 
     @Test fun historyShowsThisWeekAndThePaydayOnceADayIsChosen() {
         val original = launch()
-        tab("근무 기록").performClick()
+        tab("기록").performClick()
         verticalList().performScrollToNode(hasText("이번 주"))
         compose.onNode(hasText(PayText.week(insights()))).assertExists()
         compose.onNode(hasText(PayText.allowanceNote)).assertExists()
@@ -126,18 +134,20 @@ class WorkInsightFlowsTest {
         compose.onNode(hasText("월급날을 정해 보세요") and hasClickAction()).performClick()
         compose.onNodeWithText("급여 계산").assertExists()
         inSheet("월급날").performScrollTo().performClick()
-        compose.onNode(hasText("매달 말일") and hasClickAction()).performScrollTo().performClick()
+        choose("매달 말일")
         waitFor("The payday") { it.settings.pay.payday == 31 }
         inSheet("정산 시작일").performScrollTo().performClick()
-        compose.onNode(hasText("매달 25일") and hasClickAction()).performScrollTo().performClick()
+        choose("매달 25일")
         waitFor("The settlement start") { it.settings.pay.periodStart == 25 }
-        compose.onNodeWithContentDescription("닫기").performClick()
+        // The sheet from the record tab closes with 완료 on the right, as on iPhone.
+        inSheet("완료").performClick()
         compose.onNodeWithText("급여 계산").assertDoesNotExist()
         val shown = insights()
-        verticalList().performScrollToNode(hasText("이번 정산 기간"))
+        verticalList().performScrollToNode(hasText("이번 정산 기간", substring = true))
         compose.onNodeWithText(PayText.dDay(shown.daysUntilPayday!!)).assertExists()
-        compose.onNode(hasText("이번 정산 기간") and hasText(PayText.range(shown.current.range))).assertExists()
-        compose.onNode(hasText("지난 정산 기간") and hasText(PayText.range(shown.previous.range))).assertExists()
+        // A narrow card writes "title · dates" on one line (iOS ViewThatFits), so these match parts of the row.
+        compose.onNode(hasText("이번 정산 기간", substring = true) and hasText(PayText.range(shown.current.range), substring = true)).assertExists()
+        compose.onNode(hasText("지난 정산 기간", substring = true) and hasText(PayText.range(shown.previous.range), substring = true)).assertExists()
         compose.onNodeWithText("월급날을 정해 보세요").assertDoesNotExist()
         // Only the two chosen fields changed; work, points and the other settings are as they were.
         val saved = snapshot()
@@ -150,27 +160,28 @@ class WorkInsightFlowsTest {
         tab("설정").performClick()
         compose.onNodeWithText("급여 계산").performScrollTo().performClick()
         compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("50000")
-        compose.onNodeWithContentDescription("주휴수당 예상 보기").performScrollTo().performClick()
+        compose.onNode(hasText("주휴수당 예상 보기") and isToggleable()).performScrollTo().performClick()
         waitFor("The allowance switch") { !it.settings.pay.allowanceEnabled }
-        inSheet("한 주의 시작").performScrollTo().performClick()
-        compose.onNode(hasText("일요일") and hasClickAction()).performScrollTo().performClick()
+        // The settings tab pushes 급여 계산 as a page, as on iPhone, so its rows are not in a dialog.
+        row("한 주의 시작").performScrollTo().performClick()
+        choose("일요일")
         waitFor("The first weekday") { it.settings.pay.firstWeekday == 1 }
-        // Closing saves what was typed even before the pause after typing is over.
-        compose.onNodeWithContentDescription("닫기").performClick()
+        // Going back saves what was typed even before the pause after typing is over.
+        compose.onNodeWithContentDescription("뒤로 가기").performClick()
         waitFor("The goal") { it.settings.pay.goal == 50_000 }
         val saved = snapshot()
         assertEquals(original.settings.copy(pay = PaySettings(allowanceEnabled = false, firstWeekday = 1, payday = 10, periodStart = 1, goal = 50_000)), saved.settings)
         assertEquals(original.data, saved.data)
-        tab("근무 기록").performClick()
+        tab("기록").performClick()
         val shown = insights()
         verticalList().performScrollToNode(hasText("이번 주"))
         compose.onNode(hasText(PayText.allowanceNote)).assertDoesNotExist()
         verticalList().performScrollToNode(hasText(PayText.goal(shown)))
         compose.onNodeWithText(PayText.goal(shown)).assertExists()
-        // The settings button on the card opens the same sheet; the tab bar keeps the only plain 설정.
+        // The settings button on the card opens the same Form in a sheet; the tab bar keeps the only plain 설정.
         compose.onNodeWithContentDescription("급여 계산 설정").performClick()
         compose.onNode(hasSetTextAction()).assertTextContains("50000")
-        compose.onNodeWithContentDescription("닫기").performClick()
+        inSheet("완료").performClick()
         tab("설정").assertExists()
     }
 
@@ -179,13 +190,14 @@ class WorkInsightFlowsTest {
         // Badges earned before this version are written down without a celebration.
         waitFor("The first look at the badges") { it.settings.seenBadges != null }
         compose.onNode(hasContentDescription(Quests.week(insights()).description) and hasClickAction()).performScrollTo().performClick()
-        tab("근무 기록").assertIsSelected()
-        tab("우리 방").performClick()
+        tab("기록").assertIsSelected()
+        tab("삐약이").performClick()
         val stats = repository.ui.value.let { WorkStats.of(it.data!!, it.now, it.settings.pay.firstWeekday, ZoneId.systemDefault()) }
         compose.onNode(hasContentDescription(Quests.badge(stats).description) and hasClickAction()).performScrollTo().performClick()
         compose.onNode(hasText("근무 배지") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).assertIsSelected()
-        compose.onNodeWithContentDescription("도감 닫기").performClick()
-        compose.onNodeWithContentDescription("도감 닫기").assertDoesNotExist()
+        // 도감과 배지 is pushed over Home as on iPhone; back returns to the room.
+        compose.onNodeWithContentDescription("뒤로 가기").performClick()
+        compose.onNodeWithContentDescription("뒤로 가기").assertDoesNotExist()
         compose.mainClock.advanceTimeBy(2_000)
         compose.onNodeWithText("새 배지!").assertDoesNotExist()
         // Looking around saved nothing but which badges were already there.
@@ -199,8 +211,11 @@ class WorkInsightFlowsTest {
         waitFor("The first look at the badges") { it.settings.seenBadges != null }
         // The work controls stay fixed under the scrolling home, so there is nothing to scroll to.
         compose.onNodeWithText("근무 마치기").performClick()
-        compose.onNode(hasText("근무 마치기") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        // As on iPhone the question is a popover over the screen, and the saved shift is told in an alert.
+        compose.onNode(hasText("근무 마치기") and hasClickAction() and hasAnyAncestor(isPopup())).performClick()
         waitFor("The finished shift") { it.data.records.size == 1 }
+        compose.onNodeWithText("오늘도 수고했어요!").assertExists()
+        compose.onNode(hasText("삐약이와 계속하기") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
         val balance = DomainEngine.balance(snapshot().data)
         // The card waits for the badge to be saved, then for the screen to settle.
         waitFor("The recorded badge") { it.settings.seenBadges?.contains(Milestone.firstShift.name) == true }

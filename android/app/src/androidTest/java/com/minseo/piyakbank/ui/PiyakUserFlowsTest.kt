@@ -101,13 +101,17 @@ class PiyakUserFlowsTest {
         assertNull("Action must not report an error", repository.ui.value.error)
         compose.waitForIdle()
     }
-    /** Real touch delivery matters: semantically enabled buttons can still be covered by a banner. */
-    private fun assertFeedbackDoesNotCoverControl(message: String, button: String) {
-        val feedback = compose.onAllNodesWithText(message).fetchSemanticsNodes().singleOrNull() ?: return
+    /**
+     * Real touch delivery matters: semantically enabled buttons can still be covered by a banner.
+     * Like iOS, the timer saves quietly now; any banner that does appear must stay off the work buttons.
+     */
+    private fun assertNoFeedbackCovers(button: String) {
         val control = compose.onNodeWithText(button).assertIsEnabled().fetchSemanticsNode()
-        assertFalse("Transient feedback covers the $button touch target",
-            feedback.boundsInRoot.overlaps(control.boundsInRoot))
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).fetchSemanticsNodes().forEach { feedback ->
+            assertFalse("Transient feedback covers the $button touch target", feedback.boundsInRoot.overlaps(control.boundsInRoot))
+        }
     }
+    private fun popoverButton(label: String) = compose.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(isPopup()))
     private fun dialogButton(label: String) = compose.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(isDialog()))
     private fun snapshot(): PersistentState = runBlocking { repository.snapshot() }
     private fun verticalList() = compose.onNode(
@@ -117,47 +121,60 @@ class PiyakUserFlowsTest {
 
     @Test fun onboardingBlocksMissingZeroAndExcessiveWageThenSavesValidValue() {
         launch(onboarded = false)
+        // As on iPhone: the four-page guide first, then 마지막 준비. Its buttons sit in a fixed bar, outside the scroll.
+        repeat(3) { compose.onNodeWithText("다음").performClick() }
+        compose.onNodeWithText("기본 시급 설정하기").performClick()
+        assertFalse(repository.ui.value.settings.onboarded)
         val wage = compose.onNode(hasSetTextAction())
         for (invalid in listOf("", "0", "1000001")) {
             wage.performTextReplacement(invalid)
-            compose.onNodeWithText("삐약이의 방으로").assertIsNotEnabled()
+            compose.onNodeWithText("삐약이 만나러 가기").assertIsNotEnabled()
             assertFalse(repository.ui.value.settings.onboarded)
         }
         wage.performTextReplacement("12500")
-        compose.onNodeWithText("삐약이의 방으로").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithText("삐약이 만나러 가기").assertIsEnabled().performClick()
         compose.waitUntil(10_000) { repository.ui.value.settings.onboarded }
-        compose.onNodeWithText("삐약이의 하루").assertExists()
+        compose.onNodeWithText("삐약이와 근무 시작").assertExists()
         assertEquals(12_500, snapshot().settings.wage)
         assertTrue(snapshot().settings.onboarded)
     }
 
     @Test fun timerConfirmsStartPausesResumesAndCommitsOneCompletedRecord() {
         launch()
+        // As on iPhone: 출근 준비 sheet with the remembered wage, then 근무 시작.
         compose.onNodeWithText("삐약이와 근무 시작").performClick()
-        dialogButton("취소").performClick()
+        compose.onNodeWithText("출근 준비").assertExists()
+        compose.onNode(hasText("취소") and hasClickAction()).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("출근 준비").fetchSemanticsNodes().isEmpty() }
         assertNull(snapshot().data.active)
 
         compose.onNodeWithText("삐약이와 근무 시작").performClick()
-        dialogButton("근무 시작").performClick()
+        compose.onNodeWithContentDescription("시급, 원").assert(hasText("10000"))
+        compose.onNodeWithText("근무 시작").performSemanticsAction(SemanticsActions.OnClick)
         waitForState { it.active?.tracking?.working == true }
         val sessionId = data().active!!.id
-        assertFeedbackDoesNotCoverControl("근무를 시작했어요.", "잠깐 쉬기")
+        assertNoFeedbackCovers("잠깐 쉬기")
         compose.onNodeWithText("잠깐 쉬기").assertIsDisplayed().performClick()
         waitForState { it.active?.tracking?.working == false }
-        compose.onNodeWithText("다시 근무").assertIsDisplayed()
+        compose.onNodeWithText("계속 일하기").assertIsDisplayed()
         assertEquals(0, snapshot().data.active!!.segments.last().hourlyWage)
 
-        assertFeedbackDoesNotCoverControl("잠시 쉬어요.", "다시 근무")
-        compose.onNodeWithText("다시 근무").performClick()
+        assertNoFeedbackCovers("계속 일하기")
+        compose.onNodeWithText("계속 일하기").performClick()
         waitForState { it.active?.tracking?.working == true }
         assertEquals(sessionId, snapshot().data.active!!.id)
-        assertFeedbackDoesNotCoverControl("다시 함께 일해요.", "근무 마치기")
+        assertNoFeedbackCovers("근무 마치기")
+        // The iOS 26 confirmation is a popover by the button with no cancel row: tapping away keeps the shift.
         compose.onNodeWithText("근무 마치기").performClick()
-        dialogButton("취소").performClick()
+        compose.onNodeWithText("근무를 마치고 기록할까요?").assertIsDisplayed()
+        Espresso.pressBack()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("근무를 마치고 기록할까요?").fetchSemanticsNodes().isEmpty() }
         assertNotNull(snapshot().data.active)
         compose.onNodeWithText("근무 마치기").performClick()
-        dialogButton("근무 마치기").performClick()
+        popoverButton("근무 마치기").performClick()
         waitForState { it.active == null && it.records.size == 1 }
+        compose.onNodeWithText("오늘도 수고했어요!").assertIsDisplayed()
+        dialogButton("삐약이와 계속하기").performClick()
         compose.onNodeWithText("삐약이와 근무 시작").assertIsDisplayed()
         val saved = snapshot().data
         assertEquals(sessionId, saved.records.single().id)
@@ -180,19 +197,24 @@ class PiyakUserFlowsTest {
         compose.onNodeWithText("놓친 근무 추가").assertDoesNotExist()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(3)
 
-        val firstWage = compose.onNode(hasSetTextAction() and hasText("1번째 구간 시급"))
+        // Each segment's wage field is "이 구간의 시급", in the order of the segments, as on iPhone.
+        val wages = compose.onAllNodes(hasSetTextAction() and hasContentDescription("이 구간의 시급"))
+        val firstWage = wages[0]
         firstWage.assertTextContains("10000")
-        compose.onNode(hasSetTextAction() and hasText("2번째 구간 시급")).assertTextContains("0")
-        compose.onNode(hasSetTextAction() and hasText("3번째 구간 시급")).assertTextContains("15000")
+        wages[1].assertTextContains("0")
+        wages[2].assertTextContains("15000")
+        // As on iPhone, a wage that is not a number is caught on 기록 저장 with an alert; the sheet and its drafts stay.
         firstWage.performTextReplacement("")
-        compose.onNodeWithText("기록 저장").performClick()
+        compose.onNodeWithText("저장").performClick()
+        compose.onNode(hasText("기록 저장") and hasClickAction()).performClick()
+        compose.onNodeWithText("기록을 저장하지 못했어요").assertExists()
+        compose.onNode(hasText("확인") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
         compose.onNodeWithText("근무 기록 수정").assertExists()
-        compose.onNodeWithText("시급은 0~1,000,000원으로 입력해 주세요.").assertExists()
         assertEquals(record, snapshot().data.records.single())
 
         firstWage.performTextReplacement("20000")
-        compose.onNodeWithText("기록 저장").performClick()
-        dialogButton("저장").performClick()
+        compose.onNodeWithText("저장").performClick()
+        compose.onNode(hasText("기록 저장") and hasClickAction()).performClick()
         waitForState { it.records.singleOrNull()?.revision == record.revision + 1 }
         compose.onNodeWithText("근무 기록 수정").assertDoesNotExist()
         val edited = snapshot().data
@@ -211,12 +233,12 @@ class PiyakUserFlowsTest {
             DomainEngine.deleteRecord(completed, completed.records.single().id, 0)
         })
         assertTrue("Manual entry must preserve an existing earned balance", DomainEngine.balance(original) > 0)
-        compose.onNodeWithText("근무 기록").performClick()
-        compose.onNodeWithContentDescription("놓친 근무 추가").performClick()
+        compose.onNode(hasText("기록") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).performClick()
+        compose.onNodeWithContentDescription("근무 추가").performClick()
         compose.onNodeWithText("놓친 근무 추가").assertExists()
         compose.onNode(hasSetTextAction()).performTextReplacement("999999")
-        compose.onNodeWithText("기록 저장").performClick()
-        dialogButton("저장").performClick()
+        compose.onNodeWithText("저장").performClick()
+        compose.onNode(hasText("기록 저장") and hasClickAction()).performClick()
         waitForState { it.records.size == 1 }
         val saved = snapshot().data
         assertEquals(999_999, saved.records.single().segments.single().hourlyWage)
@@ -229,24 +251,41 @@ class PiyakUserFlowsTest {
 
     @Test fun insufficientPointsPreviewCannotBuyAndBackPreservesEquipment() {
         val original = launch()
-        val item = Catalog.items.first { !it.defaultOwned }
-        compose.onNodeWithText("꾸미기").performClick()
+        // The shop opens on the outfit shelf.
+        val item = Catalog.items.first { !it.defaultOwned && it.slot == DecorSlot.bodyFront }
+        val shopTab = compose.onNode(hasText("꾸미기") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+        shopTab.performClick()
         val itemDescription = hasContentDescription(item.name, substring = true)
         verticalList().performScrollToNode(itemDescription)
         compose.onNode(itemDescription).performClick()
-        compose.onNodeWithText("아이템 미리보기").assertExists()
+        compose.onNodeWithText("마음에 드나요?").assertExists()
         compose.onNodeWithText("${item.price.toLong().points()} 더 필요해요").assertIsNotEnabled()
+        compose.onNodeWithText("현재 보유 포인트: ${0L.points()}").assertExists()
         Espresso.pressBack()
-        compose.onNodeWithText("아이템 미리보기").assertDoesNotExist()
+        compose.onNodeWithText("마음에 드나요?").assertDoesNotExist()
         val saved = snapshot().data
         assertEquals(original.owned, saved.owned)
         assertEquals(original.ledger, saved.ledger)
         assertEquals(0L, DomainEngine.balance(saved))
-        compose.onNodeWithText("꾸미기").assertIsSelected()
+        shopTab.assertIsSelected()
+    }
+
+    @Test fun decorateOpensCollectionAsPushedPageAndBackReturnsToShop() {
+        launch()
+        val shopTab = compose.onNode(hasText("꾸미기") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+        shopTab.performClick()
+        // As on iPhone the book is pushed inside the tab, not shown as a sheet.
+        compose.onNodeWithContentDescription("도감").performClick()
+        compose.onNodeWithText("도감과 배지").assertIsDisplayed()
+        compose.onNodeWithText("근무 배지").assertIsDisplayed()
+        shopTab.assertIsSelected()
+        compose.onNodeWithContentDescription("뒤로 가기").performClick()
+        compose.onNodeWithText("도감과 배지").assertDoesNotExist()
+        compose.onNodeWithText("삐약이의 작은 방").assertIsDisplayed()
     }
 
     private fun openHistoryOnRecord(record: WorkRecord) {
-        compose.onNodeWithText("근무 기록").performClick()
+        compose.onNode(hasText("기록") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).performClick()
         val zone = ZoneId.systemDefault()
         val lastDay = Instant.ofEpochMilli(record.segments.last().endMillis!! - 1).atZone(zone).toLocalDate()
         val today = Instant.ofEpochMilli(repository.ui.value.now).atZone(zone).toLocalDate()

@@ -107,10 +107,10 @@ class PiyakRepository(
         }
         if (committed) synchronizeSystem()
     }
-    suspend fun updateWage(value: Int) = mutate("시급을 저장했어요.") { state, _ -> SettingsPolicy.wage(state, value) }
-    suspend fun updateNotifications(enabled: Boolean) = mutate("알림 설정을 저장했어요.") { state, _ -> SettingsPolicy.notifications(state, enabled) }
-    suspend fun updateAnimation(enabled: Boolean) = mutate("움직임 설정을 저장했어요.") { state, _ -> SettingsPolicy.animation(state, enabled) }
-    suspend fun updateReminderMinutes(value: Int) = mutate("알림 간격을 저장했어요.") { state, _ -> SettingsPolicy.reminderMinutes(state, value) }
+    suspend fun updateWage(value: Int) = mutate("") { state, _ -> SettingsPolicy.wage(state, value) }
+    suspend fun updateNotifications(enabled: Boolean) = mutate("") { state, _ -> SettingsPolicy.notifications(state, enabled) }
+    suspend fun updateAnimation(enabled: Boolean) = mutate("") { state, _ -> SettingsPolicy.animation(state, enabled) }
+    suspend fun updateReminderMinutes(value: Int) = mutate("") { state, _ -> SettingsPolicy.reminderMinutes(state, value) }
     /** A settings intent with nothing to announce: the screen itself shows the change. */
     suspend fun updateQuietly(change: (PersistentState) -> PersistentState) = mutate("") { state, _ -> change(state) }
     /**
@@ -153,6 +153,8 @@ class PiyakRepository(
     }
     private fun showError(e: Exception) { mutable.update { it.copy(busy = false, error = describe(e)) } }
     fun clearError() { mutable.update { it.copy(error = null) } }
+    /** Shows a failure outside the store (a file that could not be written) in the app's alert. */
+    fun report(message: String) { mutable.update { it.copy(error = message) } }
     fun clearMessage() { mutable.update { it.copy(message = null) } }
     suspend fun snapshot(): PersistentState = withContext(Dispatchers.IO) { mutex.withLock { db.read() ?: error("데이터 준비 중이에요.") } }
     private suspend fun synchronizeSystem() = systemMutex.withLock {
@@ -225,6 +227,9 @@ class PiyakRepository(
     }
 }
 
+/** iOS's alert title when a change could not be saved. */
+const val GENERAL_FAILURE = "변경을 완료하지 못했어요"
+
 class PiyakViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = (application as PiyakApplication).repository
     val ui = repository.ui
@@ -237,37 +242,57 @@ class PiyakViewModel(application: Application) : AndroidViewModel(application) {
             while (isActive) { delay(1_000); repository.tick(); if (++seconds % 15 == 0) repository.refresh() }
         } else repository.scope.launch { repository.refresh() }
     }
-    private fun act(message: String, block: (PersistentState, ClockSample) -> PersistentState) { viewModelScope.launch { repository.mutate(message, block) } }
-    fun onboard(wage: Int) = act("삐약이의 방에 오신 걸 환영해요!") { s, _ -> s.copy(settings = s.settings.copy(wage = wage, onboarded = true).also { it.validate() }) }
+    /** The title of the alert a failed change shows, named after what was being done as on iPhone. */
+    var errorTitle: String = GENERAL_FAILURE
+        private set
+    /** A failure outside the store, in the app's alert under its own title (iOS session.errorMessage). */
+    fun reportFailure(message: String, title: String = GENERAL_FAILURE) { errorTitle = title; repository.report(message) }
+    private fun act(message: String, title: String = GENERAL_FAILURE, block: (PersistentState, ClockSample) -> PersistentState) {
+        errorTitle = title
+        viewModelScope.launch { repository.mutate(message, block) }
+    }
+    /** [progress] turns the running-shift notification on in the same save, once the system allows it. */
+    fun onboard(wage: Int, progress: Boolean = false) = act("") { s, _ ->
+        s.copy(settings = s.settings.copy(wage = wage, onboarded = true, progressNotification = progress || s.settings.progressNotification).also { it.validate() })
+    }
+    // iOS confirms these with a haptic and the scene alone; no banner.
     private fun timerAction(message: String, action: WatchAction, expectedSession: String, expectedStage: String) = act(message) { s, t ->
         s.copy(data = PhoneCommandPolicy.apply(s.data, s.instanceId, s.settings.onboarded, s.settings.wage,
             action, expectedSession, expectedStage, t))
     }
-    fun start(expectedStage: String) = timerAction("근무를 시작했어요.", WatchAction.START, "", expectedStage)
-    fun pause(expectedSession: String, expectedStage: String) = timerAction("잠시 쉬어요.", WatchAction.PAUSE, expectedSession, expectedStage)
-    fun resume(expectedSession: String, expectedStage: String) = timerAction("다시 함께 일해요.", WatchAction.RESUME, expectedSession, expectedStage)
-    fun finish(expectedSession: String, expectedStage: String) = timerAction("근무를 마치고 포인트를 정산했어요.", WatchAction.FINISH, expectedSession, expectedStage)
-    fun purchase(id: String) = act("새 아이템을 구매하고 꾸몄어요.") { s, t -> s.copy(data = DomainEngine.purchase(s.data, id, t)) }
-    fun equip(id: String) = act("꾸미기를 적용했어요.") { s, _ -> s.copy(data = DomainEngine.equip(s.data, id)) }
-    fun unequip(slot: DecorSlot) = act("보관함에 넣었어요.") { s, _ -> s.copy(data = DomainEngine.unequip(s.data, slot)) }
-    fun updateWage(value: Int) { viewModelScope.launch { repository.updateWage(value) } }
-    fun updateNotifications(enabled: Boolean) { viewModelScope.launch { repository.updateNotifications(enabled) } }
-    fun updateAnimation(enabled: Boolean) { viewModelScope.launch { repository.updateAnimation(enabled) } }
-    fun updateReminderMinutes(value: Int) { viewModelScope.launch { repository.updateReminderMinutes(value) } }
-    fun addRecord(segments: List<Segment>) = act("기록을 추가했어요. 꾸미기 포인트는 변하지 않아요.") { s, t -> s.copy(data = DomainEngine.addRecord(s.data, segments, t)) }
-    fun editRecord(id: String, revision: Long, segments: List<Segment>) = act("기록을 수정했어요. 꾸미기 포인트는 유지돼요.") { s, t -> s.copy(data = DomainEngine.editRecord(s.data, id, revision, segments, t)) }
-    fun deleteRecord(id: String, revision: Long) = act("기록을 삭제했어요. 꾸미기 포인트는 유지돼요.") { s, _ -> s.copy(data = DomainEngine.deleteRecord(s.data, id, revision)) }
-    fun reset() = act("모든 기록을 초기화했어요.") { s, t -> PersistentState(DomainEngine.fresh(t), UserSettings(wage = EarningsCalculator.defaultWage(t.wallMillis)), revision = s.revision) }
-    private fun quietly(change: (PersistentState) -> PersistentState) { viewModelScope.launch { repository.updateQuietly(change) } }
+    /**
+     * Starts with the wage typed in the 출근 준비 sheet, as on iPhone: the shift uses it, and it is
+     * kept as the wage for the next shift in the same save. Without one, the saved wage is used.
+     */
+    fun start(expectedStage: String, wage: Int? = null) = act("") { s, t ->
+        val chosen = if (wage == null || wage == s.settings.wage) s else SettingsPolicy.wage(s, wage)
+        chosen.copy(data = PhoneCommandPolicy.apply(chosen.data, chosen.instanceId, chosen.settings.onboarded, chosen.settings.wage,
+            WatchAction.START, "", expectedStage, t))
+    }
+    fun pause(expectedSession: String, expectedStage: String) = timerAction("", WatchAction.PAUSE, expectedSession, expectedStage)
+    fun resume(expectedSession: String, expectedStage: String) = timerAction("", WatchAction.RESUME, expectedSession, expectedStage)
+    fun finish(expectedSession: String, expectedStage: String) = timerAction("", WatchAction.FINISH, expectedSession, expectedStage)
+    fun purchase(id: String) = act("", "변경하지 못했어요") { s, t -> s.copy(data = DomainEngine.purchase(s.data, id, t)) }
+    fun equip(id: String) = act("", "변경하지 못했어요") { s, _ -> s.copy(data = DomainEngine.equip(s.data, id)) }
+    fun unequip(slot: DecorSlot) = act("", "변경하지 못했어요") { s, _ -> s.copy(data = DomainEngine.unequip(s.data, slot)) }
+    fun updateWage(value: Int) { errorTitle = GENERAL_FAILURE; viewModelScope.launch { repository.updateWage(value) } }
+    fun updateNotifications(enabled: Boolean) { errorTitle = GENERAL_FAILURE; viewModelScope.launch { repository.updateNotifications(enabled) } }
+    fun updateAnimation(enabled: Boolean) { errorTitle = GENERAL_FAILURE; viewModelScope.launch { repository.updateAnimation(enabled) } }
+    fun updateReminderMinutes(value: Int) { errorTitle = GENERAL_FAILURE; viewModelScope.launch { repository.updateReminderMinutes(value) } }
+    fun addRecord(segments: List<Segment>) = act("", "기록을 저장하지 못했어요") { s, t -> s.copy(data = DomainEngine.addRecord(s.data, segments, t)) }
+    fun editRecord(id: String, revision: Long, segments: List<Segment>) = act("", "기록을 저장하지 못했어요") { s, t -> s.copy(data = DomainEngine.editRecord(s.data, id, revision, segments, t)) }
+    fun deleteRecord(id: String, revision: Long) = act("", "기록을 저장하지 못했어요") { s, _ -> s.copy(data = DomainEngine.deleteRecord(s.data, id, revision)) }
+    fun reset() = act("") { s, t -> PersistentState(DomainEngine.fresh(t), UserSettings(wage = EarningsCalculator.defaultWage(t.wallMillis)), revision = s.revision) }
+    private fun quietly(change: (PersistentState) -> PersistentState) { errorTitle = GENERAL_FAILURE; viewModelScope.launch { repository.updateQuietly(change) } }
     /** Paying for a place and going there are one saved step: the ledger and the place move together. */
-    fun unlockPlace(id: String) = act("새 장소를 열었어요. 이제 언제든 갈 수 있어요.") { s, t ->
+    fun unlockPlace(id: String) = act("", "열지 못했어요") { s, t ->
         SettingsPolicy.place(s.copy(data = DomainEngine.unlockPlace(s.data, id, t)), id)
     }
     fun goTo(place: String) = quietly { SettingsPolicy.place(it, place) }
     fun chooseLayout(room: String, layout: String) = quietly { SettingsPolicy.layout(it, room, layout) }
-    fun buySnack(id: String) = act(SnackStall.find(id)?.line ?: "맛있게 먹었어요.") { s, t -> s.copy(data = DomainEngine.buySnack(s.data, id, t)) }
-    fun plant(id: String) = act("씨앗을 심었어요. 근무 타이머를 켜고 일하면 자라요.") { s, t -> s.copy(data = DomainEngine.plant(s.data, id, t)) }
-    fun harvest() = act("다 자란 작물을 수확했어요.") { s, t -> s.copy(data = DomainEngine.harvest(s.data, t)) }
+    fun buySnack(id: String) = act("", "사지 못했어요") { s, t -> s.copy(data = DomainEngine.buySnack(s.data, id, t)) }
+    fun plant(id: String) = act("", "텃밭을 바꾸지 못했어요") { s, t -> s.copy(data = DomainEngine.plant(s.data, id, t)) }
+    fun harvest() = act("", "텃밭을 바꾸지 못했어요") { s, t -> s.copy(data = DomainEngine.harvest(s.data, t)) }
     fun updateAllowance(enabled: Boolean) = quietly { SettingsPolicy.allowance(it, enabled) }
     fun updateFirstWeekday(value: Int) = quietly { SettingsPolicy.firstWeekday(it, value) }
     fun updatePayday(value: Int) = quietly { SettingsPolicy.payday(it, value) }

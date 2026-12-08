@@ -74,7 +74,8 @@ object PayText {
 
     /** 1 일요일 … 7 토요일. */
     val weekdays: List<String> = listOf("일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일")
-    private val monthDay = DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)
+    /** iOS `month(.defaultDigits).day()` in ko_KR: "12. 3.". */
+    private val monthDay = DateTimeFormatter.ofPattern("M. d.", Locale.KOREAN)
     private val monthDayWeekday = DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)
 
     fun won(amount: Long): String = "${NumberFormat.getIntegerInstance(Locale.KOREA).format(amount)}원"
