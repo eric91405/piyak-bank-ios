@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -93,13 +94,32 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
                         Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("삐약이와 근무 시작", modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 } else {
-                    Row(Modifier.widthIn(max = 740.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SoftButton(onClick = { if (running) viewModel.pause(active.id, ui.timerStage) else viewModel.resume(active.id, ui.timerStage) }, enabled = !ui.busy, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                    val rest = if (running) "잠깐 쉬기" else "다시 근무"
+                    val pause: @Composable (Modifier) -> Unit = { place ->
+                        SoftButton(onClick = { if (running) viewModel.pause(active.id, ui.timerStage) else viewModel.resume(active.id, ui.timerStage) }, enabled = !ui.busy, modifier = place.heightIn(min = 56.dp)) {
                             Icon(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
-                            Spacer(Modifier.width(5.dp)); Text(if (running) "잠깐 쉬기" else "다시 근무")
+                            // The label fills what the icon leaves, like the start button's.
+                            Spacer(Modifier.width(5.dp)); Text(rest, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
-                        DarkButton(onClick = { confirmSession = active.id; confirmStage = ui.timerStage; confirm = "finish" }, enabled = !ui.busy, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
-                            Icon(Icons.Rounded.Check, null); Spacer(Modifier.width(5.dp)); Text("근무 마치기")
+                    }
+                    val finish: @Composable (Modifier) -> Unit = { place ->
+                        DarkButton(onClick = { confirmSession = active.id; confirmStage = ui.timerStage; confirm = "finish" }, enabled = !ui.busy, modifier = place.heightIn(min = 56.dp)) {
+                            Icon(Icons.Rounded.Check, null); Spacer(Modifier.width(5.dp)); Text("근무 마치기", modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                    // Side by side only while both labels stay on one line: with a large font a
+                    // half-width button would cut "근무 마치기" in the middle of a word.
+                    val measurer = rememberTextMeasurer()
+                    val label = MaterialTheme.typography.titleMedium
+                    val widest = remember(rest, label, density) {
+                        with(density) { maxOf(measurer.measure(rest, label, maxLines = 1).size.width, measurer.measure("근무 마치기", label, maxLines = 1).size.width).toDp() }
+                    }
+                    BoxWithConstraints(Modifier.widthIn(max = 740.dp).fillMaxWidth()) {
+                        // Icon, gap and the button's own padding, with a little room to spare.
+                        if ((maxWidth - 12.dp) / 2 >= widest + 66.dp) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            pause(Modifier.weight(1f)); finish(Modifier.weight(1f))
+                        } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            pause(Modifier.fillMaxWidth()); finish(Modifier.fillMaxWidth())
                         }
                     }
                 }

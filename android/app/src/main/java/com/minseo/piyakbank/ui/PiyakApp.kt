@@ -65,6 +65,7 @@ fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNot
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     // A short landscape window needs its height for content and timer controls.
                     val wide = maxWidth >= 840.dp || (maxWidth >= 600.dp && maxHeight < 480.dp)
+                    val short = maxHeight < 480.dp
                     Scaffold(
                         containerColor = MaterialTheme.colorScheme.background,
                         // The Home controls sit inside the scaffold content. Lift feedback above
@@ -77,14 +78,18 @@ fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNot
                         },
                     ) { insets ->
                         Row(Modifier.fillMaxSize().padding(insets)) {
-                            if (wide) NavigationRail(modifier = Modifier.verticalScroll(rememberScrollState()), containerColor = MaterialTheme.colorScheme.background) {
-                                Spacer(Modifier.height(28.dp))
-                                Icon(Icons.Rounded.EggAlt, "삐약뱅크", Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.height(34.dp))
+                            // The scaffold's padding already keeps this row clear of the system bars; a second
+                            // inset here pushed the last tab out of a short window.
+                            if (wide) NavigationRail(modifier = Modifier.verticalScroll(rememberScrollState()), containerColor = MaterialTheme.colorScheme.background, windowInsets = WindowInsets(0, 0, 0, 0)) {
+                                if (short) Spacer(Modifier.height(4.dp)) else {
+                                    Spacer(Modifier.height(28.dp))
+                                    Icon(Icons.Rounded.EggAlt, "삐약뱅크", Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.height(34.dp))
+                                }
                                 AppTab.entries.forEachIndexed { index, tab ->
                                     NavigationRailItem(selected == index, { selected = index }, { Icon(tab.icon, null) }, label = { Text(tab.title) },
                                         colors = NavigationRailItemDefaults.colors(indicatorColor = Sunflower, selectedIconColor = WarmInk))
-                                    Spacer(Modifier.height(14.dp))
+                                    Spacer(Modifier.height(if (short) 2.dp else 14.dp))
                                 }
                             }
                             Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -121,7 +126,7 @@ private fun Onboarding(ui: UiState, onStart: (Int) -> Unit) {
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Spacer(Modifier.height(14.dp))
         Text("PIYAK BANK", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        Text("일하는 시간에\n작은 행복을 더해요", style = MaterialTheme.typography.headlineLarge)
+        Text("일하는 시간에\n작은 행복을 더해요", style = MaterialTheme.typography.headlineLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Room(ui = ui, modifier = Modifier.widthIn(max = 540.dp).fillMaxWidth(), onboarding = true)
         Column(Modifier.widthIn(max = 540.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("함께 일하고, 쉬고, 꾸미는 나만의 삐약이", style = MaterialTheme.typography.titleMedium)

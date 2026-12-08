@@ -68,6 +68,8 @@ private val StickerType = Typography(
     displaySmall = display(38, 46),
     headlineLarge = display(31, 40),
     headlineMedium = display(27, 35),
+    // Dialog titles.
+    headlineSmall = display(23, 31),
     titleLarge = display(23, 31),
     titleMedium = display(18, 26),
     titleSmall = display(15, 22),
