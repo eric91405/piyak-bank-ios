@@ -45,7 +45,7 @@ struct GardenSheet: View {
                 Button("확인") { notice = nil }
             } message: { Text(notice ?? "") }
         }
-        .presentationDetents([.medium, .large])
+        .spotSheetPresentation()
     }
 
     private var header: some View {
