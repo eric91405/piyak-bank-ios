@@ -4,7 +4,7 @@ struct PrivacyView: View {
     var body: some View {
         List {
             Section {
-                Text("시행일: 2026년 9월 17일 · 운영자: 김민서").font(.caption)
+                Text("시행일: 2026년 9월 17일 · 최근 개정: 2026년 12월 8일 · 운영자: 김민서").font(.caption)
                 Link("웹에서 처리방침 보기", destination: AppConfig.privacyPolicyURL)
                 Text("삐약뱅크는 회원가입 없이 사용하는 근무 기록·가상 포인트 꾸미기 앱입니다. 앱에 광고, 추적 SDK, 분석 SDK, 개발자 서버가 없으며, 개발자는 앱 안의 근무 기록을 수집하지 않습니다.")
             } header: { StickerHeader("개인정보 처리방침") }
@@ -14,7 +14,7 @@ struct PrivacyView: View {
             } header: { StickerHeader("기기에 저장하는 정보") }
             .stickerRows()
             Section {
-                Text("알림은 사용자가 켰을 때만 권한을 요청합니다. CSV 내보내기는 사용자가 선택한 저장 위치나 앱으로 전달되며, 그 이후 데이터 관리는 해당 서비스의 정책을 따릅니다. 앱 데이터는 사용자의 Apple 기기 백업 설정에 따라 백업에 포함될 수 있습니다. 기기간 클라우드 동기화와 CSV 가져오기 기능은 제공하지 않습니다.")
+                Text("알림은 사용자가 켰을 때만 권한을 요청합니다. 옥상 정원에서 찍은 삐약이 사진은 사용자가 저장을 누를 때만 사진 앱에 추가하며, 이때 요청하는 권한은 사진 추가 전용이라 앱이 사진 보관함을 읽지 않습니다. 사진 공유는 사용자가 고른 앱으로 전달됩니다. CSV 내보내기는 사용자가 선택한 저장 위치나 앱으로 전달되며, 그 이후 데이터 관리는 해당 서비스의 정책을 따릅니다. 앱 데이터는 사용자의 Apple 기기 백업 설정에 따라 백업에 포함될 수 있습니다. 기기간 클라우드 동기화와 CSV 가져오기 기능은 제공하지 않습니다.")
             } header: { StickerHeader("선택 기능과 공유") }
             .stickerRows()
             Section {
@@ -92,7 +92,7 @@ struct HelpView: View {
             } header: { StickerHeader("내 기록 보관하기") }
             .stickerRows()
             Section {
-                Text("홈에서 삐약이를 누르거나 ‘놀아주기’ 버튼을 눌러 보세요. 삐약이가 인사하거나 장착한 가구와 함께 놀아요. 꾸미기에서 장착한 가구에 따라 행동이 달라져요. Apple Intelligence가 켜진 iOS 27 이상 기기에서는 ‘말 걸기’ 버튼으로 ‘춤춰 줘’, ‘오늘 힘들었어’처럼 말을 걸 수도 있어요.")
+                Text("홈에서 삐약이를 누르면 인사하거나 장착한 가구와 함께 놀아요. 꾸미기에서 장착한 가구에 따라 행동이 달라져요. 오른쪽 핀 버튼(갈 곳)을 누르고 한 곳을 고르면 삐약이가 그 자리로 걸어가고, 거기서 간식이나 소품을 살 수 있어요. Apple Intelligence가 켜진 iOS 27 이상 기기에서는 ‘말 걸기’ 버튼으로 ‘춤춰 줘’, ‘오늘 힘들었어’처럼 말을 걸 수도 있어요.")
             } header: { StickerHeader("삐약이와 놀기") }
             .stickerRows()
         }.stickerFormBackground()
