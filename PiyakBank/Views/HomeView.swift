@@ -541,6 +541,7 @@ Button { router.tab = .decorate } label: {
         guard !words.isEmpty else { return }
         showTalk = false
         talkTask?.cancel()
+        if PiyakTalk.isOffTopic(words) { answer(nil); return }
         if let action = PiyakTalk.match(words) { answer(action); return }
         activity = "삐약이가 생각하는 중…"
         thinking = true

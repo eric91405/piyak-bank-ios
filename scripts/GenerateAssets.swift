@@ -26,10 +26,14 @@ struct GenerateAssets {
             let image = renderer.snapshot(atTime: 0, with: CGSize(width: size, height: size), antialiasingMode: .multisampling4X)
             return NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!
         }
+        func save(_ data: Data, to file: URL) throws {
+            if let old = try? Data(contentsOf: file), old == data || nearlySame(old, data) { return }
+            try data.write(to: file)
+        }
         func imageSet(_ name: String, data: Data, assets: URL) throws {
             let folder = assets.appendingPathComponent(name + ".imageset")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try data.write(to: folder.appendingPathComponent("image.png"))
+            try save(data, to: folder.appendingPathComponent("image.png"))
             let json: [String: Any] = ["images": [["filename": "image.png", "idiom": "universal"]], "info": ["author": "xcode", "version": 1]]
             try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]).write(to: folder.appendingPathComponent("Contents.json"))
         }
@@ -43,7 +47,7 @@ struct GenerateAssets {
         var launchImages: [[String: Any]] = []
         for scale in 1...3 {
             let file = "image@\(scale)x.png"
-            try render(PiyakScene.make(animated: false, icon: true), size: 200 * scale).write(to: launch.appendingPathComponent(file))
+            try save(render(PiyakScene.make(animated: false, icon: true), size: 200 * scale), to: launch.appendingPathComponent(file))
             launchImages.append(["filename": file, "idiom": "universal", "scale": "\(scale)x"])
         }
         try JSONSerialization.data(withJSONObject: ["images": launchImages, "info": ["author": "xcode", "version": 1]],
@@ -75,6 +79,21 @@ struct GenerateAssets {
         try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
             .write(to: root.appendingPathComponent("scripts/generated_assets.json"))
         print("Generated mascots and \(ids.count) item previews; source fingerprint saved.")
+    }
+
+    /// The room's soft shadows (16 jittered samples) are not bit-for-bit repeatable on the GPU:
+    /// the same scene comes back with a few dozen edge pixels off by a few levels, which made
+    /// every regeneration rewrite every room picture. Measured noise stays under 0.015% of the
+    /// channel values; a real change to a model moves far more, so under 0.05% keeps the old file.
+    static func nearlySame(_ old: Data, _ new: Data) -> Bool {
+        guard let a = NSBitmapImageRep(data: old), let b = NSBitmapImageRep(data: new),
+              a.pixelsWide == b.pixelsWide, a.pixelsHigh == b.pixelsHigh,
+              a.bitsPerPixel == b.bitsPerPixel, a.bytesPerRow == b.bytesPerRow,
+              let p = a.bitmapData, let q = b.bitmapData else { return false }
+        let count = a.bytesPerRow * a.pixelsHigh
+        var moved = 0
+        for i in 0..<count where abs(Int(p[i]) - Int(q[i])) > 2 { moved += 1 }
+        return moved * 2000 < count
     }
 
     struct MissingProp: Error { let id: String }

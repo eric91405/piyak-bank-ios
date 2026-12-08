@@ -136,7 +136,18 @@ struct SpotShopSheet: View {
                 .environmentObject(session)
             }
         }
-        .presentationDetents([.medium, .large])
+        .spotSheetPresentation()
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+    }
+}
+
+extension View {
+    /// Half-height sheets opened at a spot, so the chick stays in view above them. A swipe
+    /// on the list scrolls it instead of first pulling the sheet up (which hid the lower
+    /// cards behind a gesture that seemed to do nothing); the grabber still drags it taller.
+    func spotSheetPresentation() -> some View {
+        presentationDetents([.medium, .large])
+            .presentationContentInteraction(.scrolls)
+            .presentationDragIndicator(.visible)
     }
 }

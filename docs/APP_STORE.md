@@ -84,6 +84,24 @@ iPad 13인치 2장과 Apple Watch 2장도 새 디자인으로 다시 찍습니�
 
 **촬영 현황 · 2026-12-07.** 1~6번 6장을 모두 만들었습니다. 3번은 텃밭 농장입니다. 4번은 근무 중에 시뮬레이터를 잠가 잠금화면 라이브 액티비티를 찍었는데, 처음 잠글 때 iOS가 묻는 '실시간 현황 허용'에 허용을 눌렀습니다. 결과물과 문구 없는 원본 캡처는 저장소 밖 `~/develop/output/piyakbank_aso/screenshots/`에 있습니다.
 
+**다시 찍음 · 2026-12-08.** 12/7 촬영 뒤에 화면 세 곳이 바뀌었습니다.
+
+- 홈 버튼: 「놀아주기」·「움직임 멈추기」를 빼고 「갈 곳」을 넣었습니다.
+- 텃밭 농장: 내 텃밭이 생겼습니다.
+- 도감: 맛 도감·수확 도감 탭이 생겼습니다.
+
+그래서 아래 스크린샷을 같은 실행 인자와 문구로 다시 만들었습니다.
+
+- iPhone: 1·2·3·5·6번
+- iPad: 3장 모두
+
+다시 찍지 않은 것과 보관한 것:
+
+- iPhone 4번(잠금화면 라이브 액티비티)과 Apple Watch 2장은 화면이 바뀌지 않아 그대로 씁니다.
+- 12/7에 만든 파일은 각 폴더의 `old-2026-12-07/`에 보관했습니다.
+
+3번 텃밭은 방울토마토가 자라는 내 텃밭이 함께 보이도록 `-piyak_garden_preview tomato:2`를 더해 찍었습니다. 홈과 텃밭은 2초 간격으로 여러 장 찍어 삐약이가 잘 보이는 장면을 골랐습니다.
+
 iPad 13인치(2064×2752)는 같은 방법으로 3장을 만들었습니다. iPad Pro 13-inch (M5) 시뮬레이터에서 찍었고 `screenshots/ipad/`에 있습니다.
 
 1. 홈, 근무 중, 텃밭
@@ -111,6 +129,28 @@ Apple Watch는 2장을 새로 찍었습니다. 1.0.2 이후 워치 쪽은 마스
 - 워치 앱 `-piyak_watch_page 1`: 컨트롤 페이지로 엽니다(`PiyakBank/Watch/PiyakWatchApp.swift`, 시뮬레이터 Debug 빌드 전용).
 
 탭을 링크(`piyakbank://`)로 열면 시스템 확인 창이 떠서 실행 인자를 씁니다. 문구 합성은 `~/develop/output/piyakbank_aso/compose.swift`(Jua 글꼴, 1320×2868 JPEG)로 했습니다.
+
+**다음 버전 심사 메모 (영문) · 2026-12-08.** 제출할 때 App Store Connect 「앱 심사 정보 → 메모」를 아래 글로 바꿉니다. 아래 「심사 메모 (영문)」는 1.0용이라 다음 내용이 더 이상 맞지 않습니다.
+
+- 「놀아주기」 버튼: 지금은 없습니다.
+- 가격 범위: 1.0 기준입니다.
+- AI 기능: 1.0 메모는 없다고 적었지만, 지금은 말 걸기가 있습니다.
+
+```
+PiyakBank is a local work-time tracker with a virtual pet. It is not a financial institution or a payroll/payment service. Estimated earnings come only from the user-entered hourly wage and paid time; the wage field starts at the 2026 Korean minimum wage (10,320 KRW) and can be changed. Virtual points have no monetary value and cannot be purchased, redeemed, transferred, or withdrawn. The app is free and has no in-app purchases, ads, accounts, or login. No review account is required.
+
+To review: finish onboarding, start the work timer, pause/resume, then finish the session. While the timer runs, the work status appears as a Live Activity on the Lock Screen and in the Dynamic Island; the widget button, the Control Center control, and Siri ("삐약뱅크 출근" / "삐약뱅크 퇴근") start or finish work without opening the app. Timer-measured working time earns 100 points per 10 minutes, excluding pauses, independently of the hourly wage. The daily cap is 4,800 points (days end at midnight in Asia/Seoul), and one session counts at most 24 hours. Manually added or edited records never create or remove points. The History tab shows estimated weekly holiday pay, a payday countdown, and pay-period goals; all figures are pre-tax estimates.
+
+Home shows the chick in its current place. Tap the chick to greet it. The map-pin button (갈 곳, "places to go") lists the spots in the current place: the chick walks to the chosen spot and that spot's shop opens as a half-height sheet. The Room and the Shopping Street are open from the start; the Farm (3,000 P), Rooftop Garden (4,000 P), Forest Camp (5,000 P), Bedroom (3,500 P), and Attic (4,500 P) are opened once with virtual points. Decor items cost 450–4,000 P; snacks, drinks, and seeds cost 100–300 P, and seeds grow only with timer-measured work time. The Decorate tab previews every item without buying it, so the decoration features can be reviewed without waiting to earn points.
+
+Rooftop Garden: the camera button takes a picture of the in-app scene. Saving it asks only for add-only Photos access (the app never reads the photo library); sharing uses the system share sheet.
+
+"말 걸기" (Talk) appears only on iOS 27 or later with Apple Intelligence turned on and Korean supported. Common phrases are matched by keywords inside the app. Anything else is classified on the device by Apple's Foundation Models into one of nine fixed actions (greet, cheer, dance, read, water, stretch, look around, nap, comfort); the model never writes text, and the chick only says lines written in the app. Messages about money, health, or personal numbers skip the model and get a greeting. Typed text is not stored, logged, or sent anywhere.
+
+On upgrade from the earlier reward policy, existing balances are divided by 20 and rounded down, then limited to 0–4,800 points once. Owned items and work history remain available; old transactions remain in the point-ledger CSV with the legacy kind and are excluded from the current balance.
+
+Watch control requires a reachable paired iPhone with onboarding completed on the phone; the watch waits for the iPhone's acknowledgement. Widget figures are five-minute estimates whose refresh timing is controlled by WidgetKit.
+```
 
 **근거.**
 
@@ -172,6 +212,8 @@ Apple Watch는 2장을 새로 찍었습니다. 1.0.2 이후 워치 쪽은 마스
 iOS 17.0 이상. 워치 앱은 watchOS 10.0 이상 및 연결된 iPhone이 필요합니다. 위젯은 iPhone/iPad용이며 watchOS 컴플리케이션은 제공하지 않습니다. CSV는 열람용이며 가져오기 및 클라우드 동기화는 지원하지 않습니다.
 
 ### 심사 메모 (영문)
+
+1.0용 기록입니다. 다음 버전은 위 「다음 버전 심사 메모」를 씁니다.
 
 PiyakBank is a local work-time tracker with a virtual pet room. It is not a financial institution or a payroll/payment service. Estimated earnings are calculated solely from user-entered hourly wages and paid time. Virtual points have no monetary value and cannot be purchased, redeemed, transferred, or withdrawn. Version 1.0 is free and contains no in-app purchases, ads, or login.
 

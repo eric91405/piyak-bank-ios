@@ -65,16 +65,17 @@ private enum PiyakTalkEngine {
     static let instructions = """
     You pick how a small chick character in a work-log app reacts to what the user says. The user writes in Korean.
     Choose exactly one action:
-    greet: hello, calling the chick, small talk
-    cheer: praise, excitement, good news, asking for encouragement
-    dance: play, sing, dance, bored, wants fun
-    read: books, stories, studying
-    water: watering or caring for plants, flowers, vegetables
-    stretch: exercise, stretching, moving the body
-    lookAround: asking what the chick is doing, exploring, walking around
-    nap: sleepy, wants rest, good night
-    comfort: tired from work, sad, stressed, upset, wants comfort
-    unknown: anything else, including money, health, personal data or unrelated requests
+    greet: hello, good morning, arriving or coming back, calling or looking for the chick, asking if it remembers, small talk (안녕, 거기 있어?)
+    cheer: good news or something achieved: passed, finished work, got off work, payday, promotion, praise, applause, asking to be cheered on (합격했어, 일 다 했다)
+    dance: play, music, singing, dancing, bored, wants something fun (놀아 줘, 노래 불러 줘)
+    read: books, comics, stories to hear, studying, memorizing, homework (동화 들려줘, 공부하자)
+    water: plants, flowers, vegetables, seeds, gardening (꽃 키우자)
+    stretch: exercise, stretching, a stiff neck, shoulders or back from sitting (목이 뻣뻣해, 운동하자)
+    lookAround: asking what the chick is doing or where it is going, going out, walking, exploring (산책 가자, 뭐 하고 있어?)
+    nap: sleepy, yawning, heavy eyes, rest, good night (졸려, 잘 자)
+    comfort: the user's feelings are hurt: sad, stressed, upset, lonely, a hard day at work (오늘 힘들었어)
+    unknown: anything else, including weather, facts, money, illness, medicine, hospitals, personal data, or requests the chick cannot do
+    Good news is cheer, sleepiness is nap and a stiff body is stretch; choose comfort only for hurt feelings.
     """
 
     static func prewarm() {

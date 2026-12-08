@@ -66,7 +66,7 @@ struct SnackStallSheet: View {
             } message: { Text(notice ?? "") }
         }
         // The chick waits at the cart or the machine above the sheet.
-        .presentationDetents([.medium, .large])
+        .spotSheetPresentation()
     }
 
     private func card(_ snack: Snack, count: Int) -> some View {
