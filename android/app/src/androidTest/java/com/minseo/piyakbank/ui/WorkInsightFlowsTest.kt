@@ -91,6 +91,12 @@ class WorkInsightFlowsTest {
         return DomainEngine.finish(state, at(29 * hour))
     }
 
+    /** A first shift that has been running for two hours. */
+    private fun firstShift(clock: ClockSample): AppState {
+        val first = ClockSample(clock.wallMillis - 2 * 3_600_000L, 10_000, "synthetic-insight-fixture")
+        return DomainEngine.start(DomainEngine.fresh(first), 12_000, first, "synthetic-first-shift")
+    }
+
     private fun snapshot(): PersistentState = runBlocking { repository.snapshot() }
     private fun waitFor(what: String, condition: (PersistentState) -> Boolean) {
         try {
@@ -166,6 +172,50 @@ class WorkInsightFlowsTest {
         compose.onNode(hasSetTextAction()).assertTextContains("50000")
         compose.onNodeWithContentDescription("닫기").performClick()
         tab("설정").assertExists()
+    }
+
+    @Test fun questCardsOpenTheRecordTabAndTheBadgesOfTheBook() {
+        val original = launch()
+        // Badges earned before this version are written down without a celebration.
+        waitFor("The first look at the badges") { it.settings.seenBadges != null }
+        compose.onNode(hasContentDescription(Quests.week(insights()).description) and hasClickAction()).performScrollTo().performClick()
+        tab("근무 기록").assertIsSelected()
+        tab("우리 방").performClick()
+        val stats = repository.ui.value.let { WorkStats.of(it.data!!, it.now, it.settings.pay.firstWeekday, ZoneId.systemDefault()) }
+        compose.onNode(hasContentDescription(Quests.badge(stats).description) and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(hasText("근무 배지") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).assertIsSelected()
+        compose.onNodeWithContentDescription("도감 닫기").performClick()
+        compose.onNodeWithContentDescription("도감 닫기").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithText("새 배지!").assertDoesNotExist()
+        // Looking around saved nothing but which badges were already there.
+        val saved = snapshot()
+        assertEquals(original.data, saved.data)
+        assertEquals(original.settings, saved.settings.copy(seenBadges = original.settings.seenBadges))
+    }
+
+    @Test fun finishingTheFirstShiftCelebratesItsBadgeOnceAndATapClosesIt() {
+        launch(fixture = ::firstShift)
+        waitFor("The first look at the badges") { it.settings.seenBadges != null }
+        // The work controls stay fixed under the scrolling home, so there is nothing to scroll to.
+        compose.onNodeWithText("근무 마치기").performClick()
+        compose.onNode(hasText("근무 마치기") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        waitFor("The finished shift") { it.data.records.size == 1 }
+        val balance = DomainEngine.balance(snapshot().data)
+        // The card waits for the badge to be saved, then for the screen to settle.
+        waitFor("The recorded badge") { it.settings.seenBadges?.contains(Milestone.firstShift.name) == true }
+        compose.mainClock.advanceTimeBy(1_400)
+        val card = compose.onNode(hasContentDescription(Celebration.Badge(Milestone.firstShift).announcement) and hasClickAction())
+        card.assertExists()
+        compose.onNodeWithText("새 배지!", useUnmergedTree = true).assertExists()
+        card.performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        card.assertDoesNotExist()
+        // It is not shown twice, and a badge is never worth points.
+        compose.mainClock.advanceTimeBy(5_000)
+        card.assertDoesNotExist()
+        assertEquals(balance, DomainEngine.balance(snapshot().data))
+        assertEquals(1, snapshot().data.records.size)
     }
 
     private companion object {
