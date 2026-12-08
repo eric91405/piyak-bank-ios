@@ -28,7 +28,7 @@ private enum class AppTab(val title: String, val icon: ImageVector) {
 }
 
 @Composable
-fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNotifications: () -> Unit) {
+fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNotifications: () -> Unit, onRequestProgress: () -> Unit = {}) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var homeControlsHeight by remember { mutableStateOf(0.dp) }
@@ -102,7 +102,7 @@ fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNot
                                         0 -> HomeScreen(ui, viewModel, onShop = { selected = 1 }, onHistory = { selected = 2 }, onControlsHeightChanged = { homeControlsHeight = it })
                                         1 -> ShopScreen(ui, viewModel)
                                         2 -> HistoryScreen(ui, viewModel)
-                                        else -> SettingsScreen(ui, viewModel, onExport, onRequestNotifications)
+                                        else -> SettingsScreen(ui, viewModel, onExport, onRequestNotifications, onRequestProgress)
                                     }
                                 }
                                 if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))

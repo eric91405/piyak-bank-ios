@@ -18,6 +18,7 @@ import com.minseo.piyakbank.platform.CsvExportRequest
 import com.minseo.piyakbank.platform.CsvExportResult
 import com.minseo.piyakbank.platform.CsvExportViewModel
 import com.minseo.piyakbank.platform.ReminderScheduler
+import com.minseo.piyakbank.platform.WorkProgressNotifier
 import com.minseo.piyakbank.ui.PiyakApp
 import kotlinx.coroutines.launch
 
@@ -28,6 +29,12 @@ class MainActivity : ComponentActivity() {
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val permitted = granted && ReminderScheduler.notificationsAvailable(this)
         vm.updateNotifications(permitted)
+        if (!permitted) Toast.makeText(this, "알림 없이도 모든 기능을 사용할 수 있어요.", Toast.LENGTH_LONG).show()
+    }
+    private val progress = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // The setting is saved as on only after the system confirms the notification can be shown.
+        val permitted = granted && WorkProgressNotifier.available(this)
+        vm.updateProgressNotification(permitted)
         if (!permitted) Toast.makeText(this, "알림 없이도 모든 기능을 사용할 수 있어요.", Toast.LENGTH_LONG).show()
     }
     private val exportFile = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -63,6 +70,13 @@ class MainActivity : ComponentActivity() {
                 val permitted = ReminderScheduler.notificationsAvailable(this)
                 vm.updateNotifications(permitted)
                 if (!permitted) Toast.makeText(this, "Android 설정에서 삐약뱅크 알림을 허용해 주세요.", Toast.LENGTH_LONG).show()
+            }
+        }, onRequestProgress = {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) progress.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else {
+                val permitted = WorkProgressNotifier.available(this)
+                vm.updateProgressNotification(permitted)
+                if (!permitted) Toast.makeText(this, "Android 설정에서 삐약뱅크의 ‘근무 진행 표시’ 알림을 허용해 주세요.", Toast.LENGTH_LONG).show()
             }
         }) }
     }

@@ -36,6 +36,8 @@ class PiyakApplication : Application() {
 class PiyakRepository(
     private val app: Application,
     private val db: BankDatabase = BankDatabase(app),
+    private val progress: (PersistentState, Long) -> Unit = { state, now -> WorkProgressNotifier.synchronize(app, state, now) },
+    // Last, so a test can pass its own as the trailing lambda.
     private val reminders: (PersistentState, Boolean) -> Unit = { state, delivered -> ReminderScheduler.synchronize(app, state, delivered) },
 ) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -131,14 +133,25 @@ class PiyakRepository(
             catch (_: Exception) { false }
         }
     }
-    private fun showError(e: Exception) {
-        val message = when (e) {
-            is DomainException -> e.code.messageKorean
-            is IllegalArgumentException, is IllegalStateException -> e.message ?: "저장된 기록을 확인하지 못했어요. 원본은 보존됩니다."
-            else -> "저장하거나 읽지 못했어요. 기존 기록은 보존됩니다. 저장 공간을 확인하고 다시 시도해 주세요."
+    /**
+     * A work button outside the app's own screens (the ongoing notification, the widget, the quick
+     * settings tile). `shown` is the work that button was drawn for; the latest commit decides.
+     * Returns what to tell the user; a refusal is thrown and nothing is saved.
+     */
+    suspend fun external(action: WatchAction, shown: WorkActions.Shown): String = withContext(Dispatchers.IO) {
+        val message = mutex.withLock {
+            val prior = db.read() ?: error(WorkActions.unavailable)
+            val outcome = WorkActions.apply(prior.data, prior.instanceId, prior.settings.onboarded, prior.settings.wage, action, shown, clock())
+            val next = prior.copy(data = outcome.data, revision = Math.addExact(prior.revision, 1))
+            db.save(next, prior.revision)
+            current = next
+            publish(next)
+            outcome.message
         }
-        mutable.update { it.copy(busy = false, error = message) }
+        synchronizeSystem()
+        message
     }
+    private fun showError(e: Exception) { mutable.update { it.copy(busy = false, error = describe(e)) } }
     fun clearError() { mutable.update { it.copy(error = null) } }
     fun clearMessage() { mutable.update { it.copy(message = null) } }
     suspend fun snapshot(): PersistentState = withContext(Dispatchers.IO) { mutex.withLock { db.read() ?: error("데이터 준비 중이에요.") } }
@@ -146,6 +159,7 @@ class PiyakRepository(
         val state = mutex.withLock { current } ?: return@withLock
         // Side effects never turn a successful database commit into a failed money operation.
         try { reminders(state, false) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+        try { progress(state, clock().wallMillis) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
         try { PiyakWidget.updateAll(app, state, clock()) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
         try { WearSync.publish(app, state, clock()) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
         currentCoroutineContext().ensureActive()
@@ -200,6 +214,14 @@ class PiyakRepository(
                 s.data.records.flatMap { record -> record.segments.mapIndexed { i, segment -> row(record.id, date(segment.startMillis), segment.endMillis?.let(::date), segment.hourlyWage, if (i == 0) EarningsCalculator.total(record.segments, clock().wallMillis) else "", "완료") } }
         }
         return "\uFEFF" + lines.joinToString("\r\n") + "\r\n"
+    }
+    companion object {
+        /** What to tell the user when something was refused or could not be saved. */
+        fun describe(e: Exception): String = when (e) {
+            is DomainException -> e.code.messageKorean
+            is IllegalArgumentException, is IllegalStateException -> e.message ?: "저장된 기록을 확인하지 못했어요. 원본은 보존됩니다."
+            else -> "저장하거나 읽지 못했어요. 기존 기록은 보존됩니다. 저장 공간을 확인하고 다시 시도해 주세요."
+        }
     }
 }
 

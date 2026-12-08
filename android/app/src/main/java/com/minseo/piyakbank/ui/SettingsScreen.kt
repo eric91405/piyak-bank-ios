@@ -35,7 +35,7 @@ import com.minseo.piyakbank.platform.ReminderScheduler
 import com.minseo.piyakbank.platform.UiState
 
 @Composable
-internal fun SettingsScreen(ui: UiState, viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNotifications: () -> Unit) {
+internal fun SettingsScreen(ui: UiState, viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNotifications: () -> Unit, onRequestProgress: () -> Unit = {}) {
     val data = ui.data ?: return
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -51,7 +51,7 @@ internal fun SettingsScreen(ui: UiState, viewModel: PiyakViewModel, onExport: (S
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(ui.settings.notificationsEnabled) { systemNotifications = ReminderScheduler.notificationsAvailable(context) }
+    LaunchedEffect(ui.settings.notificationsEnabled, ui.settings.progressNotification) { systemNotifications = ReminderScheduler.notificationsAvailable(context) }
     fun open(intent: Intent) { runCatching { context.startActivity(intent) }.onFailure { linkError = "이 링크를 열 수 있는 앱이 없어요. 지원 이메일은 eric91405@gmail.com이에요." } }
     val version = remember(context) { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0" }.getOrDefault("1.0") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -91,9 +91,14 @@ internal fun SettingsScreen(ui: UiState, viewModel: PiyakViewModel, onExport: (S
                         listOf(15, 30, 60, 120).forEach { minutes -> DropdownMenuItem(text = { Text("${minutes}분") }, onClick = { intervalMenu = false; viewModel.updateReminderMinutes(minutes) }, trailingIcon = if (ui.settings.reminderMinutes == minutes) ({ Icon(Icons.Rounded.Check, null) }) else null) }
                     }
                 }
+                // On only once the permission is confirmed and the setting is saved; off needs no permission.
+                SettingToggle(Icons.Rounded.Timelapse, "근무 중 진행 표시", "근무 시간과 쉬기·마치기 버튼을 알림에 계속 띄워요", ui.settings.progressNotification, !ui.busy) {
+                    if (it) onRequestProgress() else viewModel.updateProgressNotification(false)
+                }
                 SettingValue("시스템 알림 권한", if (systemNotifications) "허용됨" else "꺼져 있음")
                 TextButton(onClick = { open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }) { Text("시스템 알림 설정 열기") }
                 InfoText("배터리 절약, 방해 금지, 제조사 설정에 따라 알림이 늦거나 표시되지 않을 수 있어요. 알림 도착 여부와 관계없이 근무 기록은 유지돼요.")
+                InfoText("진행 표시는 휴식을 뺀 근무 시간과 시급을 보여 줘요. 알림의 근무 마치기는 잠금을 해제해야 실행되고, 알림을 밀어서 지우면 그 근무가 끝날 때까지 다시 뜨지 않아요.")
             }
             SettingsGroup("위젯과 Wear OS") {
                 SettingLink(Icons.Rounded.Widgets, "홈 화면 위젯", "오늘 수익을 빠르게 확인") { page = "widget" }
