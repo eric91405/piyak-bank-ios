@@ -20,11 +20,18 @@ enum PiyakTalk {
     static let suggestions = ["춤춰 줘", "책 읽어 줘", "오늘 힘들었어", "같이 기지개 켜자", "졸려"]
 
     /// Common phrases are understood instantly and the same way on every phone.
-    /// Order matters: "산책" contains "책", "힘들어" must win over "힘내".
+    /// Order matters: "산책" contains "책", "힘들어" must win over "힘내", "안 좋아" over "좋아",
+    /// "신나는 거" (show me something fun) over "신나" (good news).
     static func match(_ text: String) -> PiyakTalkAction? {
         let words = normalized(text)
         guard !words.isEmpty else { return nil }
         return keywords.first { _, cues in cues.contains { words.contains($0) } }?.0
+    }
+
+    /// Money, health and personal numbers: the chick only greets, and the words never reach the model.
+    static func isOffTopic(_ text: String) -> Bool {
+        let words = normalized(text)
+        return offTopic.contains { words.contains($0) }
     }
 
     static func normalized(_ text: String) -> String {
@@ -42,16 +49,22 @@ enum PiyakTalk {
     }
 
     private static let keywords: [(PiyakTalkAction, [String])] = [
-        (.comfort, ["힘들", "지쳤", "지친", "우울", "슬퍼", "슬프", "속상", "위로", "안아", "토닥", "스트레스", "짜증", "혼났", "외로"]),
-        (.nap, ["졸려", "졸리", "졸린", "낮잠", "잘자", "자자", "자러", "피곤", "쉬자", "쉴래", "쉬고싶", "휴식", "sleep"]),
-        (.stretch, ["기지개", "스트레칭", "운동", "체조", "쭉쭉", "stretch"]),
-        (.water, ["물주", "물줘", "물을주", "화분", "식물", "꽃", "상추", "채소", "텃밭", "water"]),
-        (.lookAround, ["산책", "구경", "둘러", "뭐해", "뭐하", "주변", "walk"]),
-        (.read, ["책", "읽어", "읽자", "독서", "동화", "이야기", "공부", "read"]),
-        (.dance, ["춤", "댄스", "노래", "흔들", "놀자", "놀아", "심심", "dance", "ㅋㅋ"]),
-        (.cheer, ["응원", "파이팅", "화이팅", "힘내", "잘했", "칭찬", "신나", "축하", "최고", "기뻐", "월급", "귀여", "귀엽", "좋아", "사랑"]),
-        (.greet, ["안녕", "반가", "하이", "삐약", "hello"]),
+        (.comfort, ["힘들", "지쳤", "지친", "지쳐", "우울", "슬퍼", "슬프", "속상", "위로", "안아", "토닥", "스트레스", "짜증", "혼났", "외로",
+                    "안좋", "울었", "눈물", "서러", "괴로", "일하기싫", "출근하기싫", "진상"]),
+        (.nap, ["졸려", "졸리", "졸린", "졸음", "하품", "눈붙", "낮잠", "잘자", "자자", "자러", "자야겠", "자야지", "잠와", "잠이와", "잠온",
+                "굿나잇", "피곤", "쉬자", "쉴래", "쉬고싶", "휴식", "sleep"]),
+        (.stretch, ["기지개", "스트레칭", "운동", "체조", "쭉쭉", "뻐근", "결려", "결리", "몸풀", "요가", "찌뿌", "팔벌려", "stretch"]),
+        (.water, ["물주", "물줘", "물을주", "화분", "식물", "꽃", "상추", "채소", "텃밭", "씨앗", "새싹", "water"]),
+        (.lookAround, ["산책", "구경", "둘러", "뭐해", "뭐하", "주변", "탐험", "walk"]),
+        (.read, ["책", "읽어", "읽자", "독서", "동화", "이야기", "옛날얘기", "소설", "만화", "공부", "숙제", "외워", "암기", "read"]),
+        (.dance, ["춤", "댄스", "노래", "흔들", "놀자", "놀아", "심심", "신나는", "dance", "ㅋㅋ"]),
+        (.cheer, ["응원", "파이팅", "화이팅", "힘내", "잘했", "칭찬", "신나", "축하", "최고", "기뻐", "월급", "귀여", "귀엽", "좋아", "사랑",
+                  "합격", "붙었", "승진", "퇴근이다", "퇴근했", "끝냈", "해냈", "박수", "보너스"]),
+        (.greet, ["안녕", "반가", "하이", "삐약", "좋은아침", "보고싶", "잘지냈", "여기있", "거기있", "어디있", "기억해", "기억나", "hello"]),
     ]
+
+    private static let offTopic = ["병원", "약먹", "약뭐", "무슨약", "감기약", "두통약", "진통제", "처방", "대출", "주식", "코인", "투자",
+                                   "세금", "계좌", "주민번호", "비밀번호", "카드번호", "전화번호"]
 
     private static let lines: [PiyakTalkAction: [String]] = [
         .greet: ["안녕! 불러 줘서 기뻐", "삐약! 나 여기 있어"],

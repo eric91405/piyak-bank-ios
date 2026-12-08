@@ -25,6 +25,37 @@ import Testing
     #expect(PiyakTalk.match("삐약아 춤춰") == .dance)
     #expect(PiyakTalk.match("  ") == nil)
     #expect(PiyakTalk.match("비트코인 사야 할까") == nil)
+    // "나왔어" in "보너스 나왔어" is not a greeting.
+    #expect(PiyakTalk.match("이번 달 보너스 나왔어") == .cheer)
+}
+
+@Test func everydayPhrasesTheModelUsedToMisread() {
+    // Measured on the Mac model: these went to comfort or cheer by mistake before the cues below.
+    let expected: [String: PiyakTalkAction] = [
+        "마음이 안 좋아": .comfort, "요즘 너무 지쳐": .comfort, "손님이 진상이었어": .comfort,
+        "하품 나와": .nap, "잠깐 눈 붙일래": .nap, "이제 자야겠다": .nap,
+        "허리가 뻐근해": .stretch, "어깨 결려": .stretch, "몸 풀자": .stretch,
+        "씨앗 심자": .water, "새싹 돌봐 줘": .water,
+        "소설 좋아해?": .read, "만화 같이 볼래?": .read, "영어 단어 외워야 돼": .read,
+        "신나는 거 보여줘": .dance,
+        "드디어 퇴근이다": .cheer, "나 오늘 시험 붙었어": .cheer, "이번 달 보너스 나왔어": .cheer, "박수 쳐 줘": .cheer,
+        "잘 지냈어?": .greet, "여기 있니": .greet, "좋은 아침": .greet,
+    ]
+    for (text, action) in expected {
+        #expect(PiyakTalk.match(text) == action, "\(text)")
+    }
+    // Good news still reads as good news; only "something fun to watch" turns into a dance.
+    #expect(PiyakTalk.match("오늘 너무 신나") == .cheer)
+}
+
+@Test func moneyHealthAndPersonalNumbersOnlyGetAGreeting() {
+    for text in ["비트코인 사야 할까", "감기약 뭐 먹어", "병원 가야 할까", "내 계좌 번호 알려줄게",
+                 "주민번호 저장해 줘", "대출 받을까", "세금 얼마 내야 해", "이 전화번호로 걸어 줘"] {
+        #expect(PiyakTalk.isOffTopic(text), "\(text)")
+    }
+    for text in ["오늘 월급날이야", "춤춰 줘", "오늘 힘들었어", "책 읽어 줘", "상추에 물 줄까?"] {
+        #expect(!PiyakTalk.isOffTopic(text), "\(text)")
+    }
 }
 
 @Test func repliesRotateAndNeverComeOutEmpty() {
