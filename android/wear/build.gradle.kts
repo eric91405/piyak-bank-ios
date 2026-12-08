@@ -44,7 +44,7 @@ android {
     // package; the rest of this list is the build tools' own default, which setting it replaces.
     androidResources {
         ignoreAssetsPatterns += listOf("!.svn", "!.git", "!.ds_store", "!*.scc", ".*", "<dir>_*", "!CVS", "!thumbs.db", "!picasa.ini", "!*~",
-            "!places.bin", "!places.json", "!picture-*", "!snack_*", "!crop_*")
+            "!places.bin", "!places.json", "!picture-*", "!snack_*", "!crop_*", "!<dir>licenses")
     }
     lint { abortOnError = true; checkReleaseBuilds = true }
 }

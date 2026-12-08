@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.SaveAlt
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.res.ResourcesCompat
+import android.graphics.Typeface
+import com.minseo.piyakbank.R
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -91,6 +93,8 @@ internal class PlaceVisit {
 internal fun PlaceVisitHost(visit: PlaceVisit, ui: UiState, viewModel: PiyakViewModel) {
     val data = ui.data ?: return
     val context = LocalContext.current
+    // The print is lettered like the rest of the app.
+    val lettering = remember(context) { runCatching { ResourcesCompat.getFont(context, R.font.jua_regular) }.getOrNull() ?: Typeface.DEFAULT_BOLD }
     val place = Places.stored(ui.settings.place, data.ledger)
     val current by rememberUpdatedState(place)
     val photos: PhotoViewModel = viewModel()
@@ -107,7 +111,7 @@ internal fun PlaceVisitHost(visit: PlaceVisit, ui: UiState, viewModel: PiyakView
             SpotOpens.vending -> visit.stand = "vending"
             SpotOpens.garden -> visit.garden = true
             SpotOpens.photo -> scene?.takePhoto(visit.shots++) { picture ->
-                if (picture != null) photos.develop(picture, here.title, LocalDate.now())
+                if (picture != null) photos.develop(picture, here.title, LocalDate.now(), lettering)
                 else scene.onActivityChanged?.invoke("사진을 찍지 못했어요. 다시 해 볼까?")
             }
             SpotOpens.roast -> scene?.roast()
@@ -159,7 +163,7 @@ internal fun PhotoSheet(status: PhotoStatus, onSave: () -> Unit, onDismiss: () -
     val picture = remember(print) { print.asImageBitmap() }
     val saved = status.result == PhotoResult.SAVED
     SheetDialog("찰칵! 삐약이 사진", onDismiss, enabled = !status.writing, bottomBar = {
-        Button(onClick = onSave, enabled = !status.writing && !saved, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(18.dp)) {
+        GameButton(onClick = onSave, enabled = !status.writing && !saved, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.SaveAlt, null, Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(if (saved) "사진을 저장했어요" else if (status.writing) "저장하는 중이에요" else "사진 파일로 저장")

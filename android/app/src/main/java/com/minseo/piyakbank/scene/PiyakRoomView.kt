@@ -49,6 +49,14 @@ class PiyakRoomView(context: Context) : FrameLayout(context) {
 
     var onInteraction: (() -> Unit)? = null
     var onActivityChanged: ((String) -> Unit)? = null
+    /** What shows around a room. Cream unless the screen it is on has its own paper, as the phone's room panel does. */
+    var backdrop: Int = Color.rgb(246, 241, 232)
+        set(value) {
+            field = value
+            renderer.backdrop = floatArrayOf(Color.red(value) / 255f, Color.green(value) / 255f, Color.blue(value) / 255f)
+            fallback.setBackgroundColor(value)
+            requestFrame()
+        }
     var onRenderError: ((String) -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
     private val generation = AtomicInteger()

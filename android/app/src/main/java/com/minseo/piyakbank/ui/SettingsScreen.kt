@@ -10,6 +10,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -95,13 +98,14 @@ internal fun SettingsScreen(ui: UiState, viewModel: PiyakViewModel, onExport: (S
             }
             SettingsGroup("내 데이터") {
                 SettingLink(Icons.Rounded.FileDownload, "근무 기록 CSV 내보내기", "시간·시급·예상 수익", enabled = !ui.busy) { onExport("records") }
-                SettingLink(Icons.Rounded.ReceiptLong, "포인트 원장 CSV 내보내기", "적립·사용 내역", enabled = !ui.busy) { onExport("points") }
+                SettingLink(Icons.AutoMirrored.Rounded.ReceiptLong, "포인트 원장 CSV 내보내기", "적립·사용 내역", enabled = !ui.busy) { onExport("points") }
                 InfoText("CSV는 보관용이에요. 앱으로 다시 불러오는 복원 기능은 없어요. 파일을 공유하면 안의 근무 정보도 함께 전달돼요.")
                 TextButton(onClick = { reset = true }, enabled = !ui.busy) { Icon(Icons.Rounded.DeleteForever, null, tint = MaterialTheme.colorScheme.error); Spacer(Modifier.width(8.dp)); Text("모든 데이터 초기화", color = MaterialTheme.colorScheme.error) }
             }
             SettingsGroup("도움말과 개인정보") {
-                SettingLink(Icons.Rounded.HelpOutline, "삐약뱅크 이용 안내", null) { page = "help" }
+                SettingLink(Icons.AutoMirrored.Rounded.HelpOutline, "삐약뱅크 이용 안내", null) { page = "help" }
                 SettingLink(Icons.Rounded.PrivacyTip, "개인정보 처리방침", null) { page = "privacy" }
+                SettingLink(Icons.Rounded.TextFields, "글꼴 라이선스", "Jua · SIL Open Font License 1.1") { page = "font" }
                 SettingLink(Icons.Rounded.MailOutline, "지원 문의", "eric91405@gmail.com") { open(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:eric91405@gmail.com?subject=${Uri.encode("삐약뱅크 Android 문의 (v$version)")}"))) }
                 SettingValue("운영자", "김민서")
                 SettingValue("버전", version)
@@ -167,7 +171,7 @@ private fun WageDialog(ui: UiState, viewModel: PiyakViewModel, onDismiss: () -> 
             Text("1~1,000,000원 · 다음 근무부터 적용돼요. 꾸미기 포인트에는 영향을 주지 않아요.", style = MaterialTheme.typography.bodySmall)
             ErrorText(ui.error)
         }
-    }, confirmButton = { Button(onClick = { submittedAt = ui.actionRevision; viewModel.updateWage(value.toInt()) }, enabled = valid && !ui.busy && ui.data?.active == null) { Text("저장") } }, dismissButton = { TextButton(onClick = onDismiss, enabled = !ui.busy) { Text("취소") } })
+    }, confirmButton = { GameButton(small = true, onClick = { submittedAt = ui.actionRevision; viewModel.updateWage(value.toInt()) }, enabled = valid && !ui.busy && ui.data?.active == null) { Text("저장") } }, dismissButton = { TextButton(onClick = onDismiss, enabled = !ui.busy) { Text("취소") } })
 }
 
 @Composable
@@ -182,13 +186,23 @@ private fun ResetDialog(ui: UiState, viewModel: PiyakViewModel, onDismiss: () ->
             OutlinedTextField(confirm, { confirm = it }, label = { Text("초기화") }, singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = !ui.busy)
             ErrorText(ui.error)
         }
-    }, confirmButton = { Button(onClick = { submittedAt = ui.actionRevision; viewModel.reset() }, enabled = confirm == "초기화" && !ui.busy, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("모든 데이터 삭제") } }, dismissButton = { TextButton(onClick = onDismiss, enabled = !ui.busy) { Text("취소") } })
+    }, confirmButton = { GameButton(small = true, onClick = { submittedAt = ui.actionRevision; viewModel.reset() }, enabled = confirm == "초기화" && !ui.busy, color = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError) { Text("모든 데이터 삭제") } }, dismissButton = { TextButton(onClick = onDismiss, enabled = !ui.busy) { Text("취소") } })
 }
 
 @Composable
 private fun HelpPage(page: String, onDismiss: () -> Unit, openPrivacy: () -> Unit) {
-    val title = when (page) { "privacy" -> "개인정보 처리방침"; "widget" -> "홈 화면 위젯"; "watch" -> "Wear OS에서 함께하기"; else -> "삐약뱅크 이용 안내" }
+    val title = when (page) { "privacy" -> "개인정보 처리방침"; "widget" -> "홈 화면 위젯"; "watch" -> "Wear OS에서 함께하기"; "font" -> "글꼴 라이선스"; else -> "삐약뱅크 이용 안내" }
+    val context = LocalContext.current
+    // The licence travels with the font, inside the app.
+    val license = remember(page) {
+        if (page != "font") "" else runCatching { context.assets.open("licenses/Jua-OFL.txt").bufferedReader().use { it.readText().trim() } }
+            .getOrDefault("SIL Open Font License, Version 1.1")
+    }
     val paragraphs = when (page) {
+        "font" -> listOf(
+            "Jua 글꼴" to "제목과 버튼에 쓰는 글꼴은 Jua예요. SIL Open Font License 1.1에 따라 앱에 담아 함께 배포해요.",
+            "라이선스 전문" to license,
+        )
         "privacy" -> listOf(
             "기기에 보관하는 기록" to "시급, 근무 구간, 예상 수익, 꾸미기 포인트와 아이템, 앱 설정을 이 기기에 저장해요. 회원 가입과 로그인은 없어요.",
             "연결된 시계와 동기화" to "연결된 Android 휴대폰과 Wear OS 시계 사이에 근무 상태, 오늘의 예상 수익, 포인트 잔액과 장착 정보를 동기화해요. 시계의 근무 시작·휴식·종료 요청은 휴대폰이 확인하고 저장해요.",
@@ -218,7 +232,7 @@ private fun HelpPage(page: String, onDismiss: () -> Unit, openPrivacy: () -> Uni
         )
     }
     DensityAwareDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.padding(12.dp).widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight(.94f), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.background) {
+        Surface(Modifier.padding(12.dp).widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight(.94f), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.background, border = androidx.compose.foundation.BorderStroke(2.5.dp, LocalSticker.current.line)) {
             Column {
                 Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -226,7 +240,7 @@ private fun HelpPage(page: String, onDismiss: () -> Unit, openPrivacy: () -> Uni
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
                     paragraphs.forEach { (heading, text) -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(heading, style = MaterialTheme.typography.titleMedium); Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-                    if (page == "privacy") OutlinedButton(onClick = openPrivacy) { Icon(Icons.Rounded.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("공개 개인정보처리방침 열기") }
+                    if (page == "privacy") SoftButton(onClick = openPrivacy) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("공개 개인정보처리방침 열기") }
                 }
             }
         }

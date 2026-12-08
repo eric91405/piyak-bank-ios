@@ -91,7 +91,7 @@ internal fun ShopScreen(ui: UiState, viewModel: PiyakViewModel) {
 /** One item on a shelf: its picture, kind, name and price or whether it is owned. */
 @Composable
 internal fun ItemCard(item: CatalogItem, ownership: OwnedItem?, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(shape = RoundedCornerShape(23.dp), tonalElevation = 1.dp, color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth().clickable(onClick = onClick).semantics(mergeDescendants = true) {
+    StickerBox(modifier.fillMaxWidth(), radius = 20.dp, inner = Modifier.clickable(onClick = onClick).semantics(mergeDescendants = true) {
         contentDescription = "${item.name}, ${item.slot.label}, ${if (ownership?.equipped == true) "장착 중" else if (ownership != null) "보유 중" else item.price.commas() + " 포인트"}. 미리보기"
     }) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -121,7 +121,7 @@ internal fun ItemDetail(item: CatalogItem, ui: UiState, viewModel: PiyakViewMode
         if (settingOut && onSetOut != null) { settingOut = false; onSetOut(); onDismiss() }
     }
     DensityAwareDialog(onDismissRequest = { if (!ui.busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.padding(14.dp).widthIn(max = 650.dp).fillMaxWidth().fillMaxHeight(.94f), shape = RoundedCornerShape(30.dp), color = MaterialTheme.colorScheme.background) {
+        Surface(modifier = Modifier.padding(14.dp).widthIn(max = 650.dp).fillMaxWidth().fillMaxHeight(.94f), shape = RoundedCornerShape(30.dp), color = MaterialTheme.colorScheme.background, border = androidx.compose.foundation.BorderStroke(2.5.dp, LocalSticker.current.line)) {
             Column {
                 Row(Modifier.fillMaxWidth().padding(start = 22.dp, top = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("아이템 미리보기", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -141,13 +141,13 @@ internal fun ItemDetail(item: CatalogItem, ui: UiState, viewModel: PiyakViewMode
                         else if (item.slot.isRoom) "방의 ${item.slot.label} 자리에 놓아요. 같은 종류는 한 번에 하나만 장착할 수 있어요." else "삐약이의 ${item.slot.label}을 바꿔요. 같은 종류는 한 번에 하나만 장착할 수 있어요.")
                     ErrorText(ui.error)
                 }
-                Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
+                SheetBar {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("내 포인트 ${balance.points()}", style = MaterialTheme.typography.bodySmall)
                         when {
-                            ownership?.equipped == true -> OutlinedButton(onClick = { settingOut = false; submittedAt = ui.actionRevision; viewModel.unequip(item.slot) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("장착 해제") }
-                            ownership != null -> Button(onClick = { settingOut = true; submittedAt = ui.actionRevision; viewModel.equip(item.id) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (outdoor != null) "${outdoor.title}에 놓기" else "우리 방에 장착하기") }
-                            else -> Button(onClick = { confirmPurchase = true }, enabled = balance >= item.price && !ui.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                            ownership?.equipped == true -> SoftButton(onClick = { settingOut = false; submittedAt = ui.actionRevision; viewModel.unequip(item.slot) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("장착 해제") }
+                            ownership != null -> GameButton(onClick = { settingOut = true; submittedAt = ui.actionRevision; viewModel.equip(item.id) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (outdoor != null) "${outdoor.title}에 놓기" else "우리 방에 장착하기") }
+                            else -> GameButton(onClick = { confirmPurchase = true }, enabled = balance >= item.price && !ui.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                                 Text(if (balance < item.price) "${(item.price - balance).points()} 더 필요해요" else "${item.price.toLong().points()}로 구매")
                             }
                         }
@@ -165,7 +165,7 @@ internal fun ItemDetail(item: CatalogItem, ui: UiState, viewModel: PiyakViewMode
             Text("아이템은 계속 보유할 수 있고, 구매로 레벨이 내려가지 않아요.")
             ErrorText(ui.error)
         } },
-        confirmButton = { Button(onClick = { settingOut = true; submittedAt = ui.actionRevision; viewModel.purchase(item.id) }, enabled = !ui.busy && balance >= item.price && ownership == null) { Text("구매하기") } },
+        confirmButton = { GameButton(small = true, onClick = { settingOut = true; submittedAt = ui.actionRevision; viewModel.purchase(item.id) }, enabled = !ui.busy && balance >= item.price && ownership == null) { Text("구매하기") } },
         dismissButton = { TextButton(onClick = { confirmPurchase = false }, enabled = !ui.busy) { Text("취소") } },
     )
 }

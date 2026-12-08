@@ -32,6 +32,8 @@ internal class RoomRenderer(
         val equipped: Map<String, String>, val animated: Boolean, val working: Boolean, val onBreak: Boolean = false,
         val layout: RoomLayout = RoomLayout.standard, val growing: PlaceChoreography.Growing? = null, val wide: Boolean = false
     )
+    /** The colour around a room where nothing is drawn (red, green, blue). Outdoors the sky covers it. */
+    @Volatile var backdrop = floatArrayOf(.965f, .945f, .91f)
     private class GPU(val batch: SceneAssets.Batch, val vertex: Int, val index: Int)
     private class Program(val id: Int) {
         val position = GLES20.glGetAttribLocation(id, "aPosition")
@@ -136,6 +138,7 @@ internal class RoomRenderer(
                 extras.remove(name)?.third?.forEach { GLES20.glDeleteBuffers(2, intArrayOf(it.vertex, it.index), 0) }
                 if (batches.isNotEmpty()) extras[name] = Triple(tag, batches, batches.map(::buffer))
             }
+            backdrop.let { GLES20.glClearColor(it[0], it[1], it[2], 1f) }
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
             val current = scene ?: return
             val settings = configuration

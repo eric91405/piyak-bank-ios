@@ -9,6 +9,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.automirrored.rounded.RotateLeft
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,8 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -83,19 +85,20 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
                 }
             }
         }
-        Surface(modifier = Modifier.onSizeChanged { size -> onControlsHeightChanged(with(density) { size.height.toDp() }) }, shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.onSizeChanged { size -> onControlsHeightChanged(with(density) { size.height.toDp() }) }.background(MaterialTheme.colorScheme.background)) {
+            // The buttons' hard shadows fall to the right and below.
+            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 24.dp, top = 8.dp, bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (active == null) {
-                    Button(onClick = { confirmSession = ""; confirmStage = ui.timerStage; confirm = "start" }, enabled = !ui.busy, modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(18.dp)) {
+                    GameButton(onClick = { confirmSession = ""; confirmStage = ui.timerStage; confirm = "start" }, enabled = !ui.busy, modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 56.dp)) {
                         Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("삐약이와 근무 시작", modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 } else {
                     Row(Modifier.widthIn(max = 740.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        FilledTonalButton(onClick = { if (running) viewModel.pause(active.id, ui.timerStage) else viewModel.resume(active.id, ui.timerStage) }, enabled = !ui.busy, modifier = Modifier.weight(1f).heightIn(min = 56.dp), shape = RoundedCornerShape(18.dp)) {
+                        SoftButton(onClick = { if (running) viewModel.pause(active.id, ui.timerStage) else viewModel.resume(active.id, ui.timerStage) }, enabled = !ui.busy, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                             Icon(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
                             Spacer(Modifier.width(5.dp)); Text(if (running) "잠깐 쉬기" else "다시 근무")
                         }
-                        Button(onClick = { confirmSession = active.id; confirmStage = ui.timerStage; confirm = "finish" }, enabled = !ui.busy, modifier = Modifier.weight(1f).heightIn(min = 56.dp), shape = RoundedCornerShape(18.dp)) {
+                        DarkButton(onClick = { confirmSession = active.id; confirmStage = ui.timerStage; confirm = "finish" }, enabled = !ui.busy, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                             Icon(Icons.Rounded.Check, null); Spacer(Modifier.width(5.dp)); Text("근무 마치기")
                         }
                     }
@@ -117,7 +120,7 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
             if (confirmStage != ui.timerStage) ErrorText("다른 화면에서 근무 상태가 변경됐어요. 닫은 뒤 다시 확인해 주세요.")
             ErrorText(ui.error)
         } },
-        confirmButton = { Button(onClick = { submittedAt = ui.actionRevision; if (confirm == "start") viewModel.start(confirmStage) else viewModel.finish(confirmSession, confirmStage) }, enabled = !ui.busy && confirmStage == ui.timerStage) { Text(if (confirm == "start") "근무 시작" else "근무 마치기") } },
+        confirmButton = { GameButton(small = true, onClick = { submittedAt = ui.actionRevision; if (confirm == "start") viewModel.start(confirmStage) else viewModel.finish(confirmSession, confirmStage) }, enabled = !ui.busy && confirmStage == ui.timerStage) { Text(if (confirm == "start") "근무 시작" else "근무 마치기") } },
         dismissButton = { TextButton(onClick = { confirm = null; submittedAt = null }, enabled = !ui.busy) { Text("취소") } },
     )
 }
@@ -176,7 +179,8 @@ internal fun Room(
         if (visit != null && current != null) visit.view = current
         onDispose { if (visit != null && visit.view === current) visit.view = null }
     }
-    Column(modifier.clip(RoundedCornerShape(30.dp)).background(Brush.linearGradient(listOf(Lavender, Peach))), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+    // Mint dot paper inside a sticker outline; the 3D view between the two rows is cleared to the same mint.
+    Column(modifier.stickerPanel().dotPaper(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp), tint = WarmInk)
             Text(if (away != null) "${away.title}에 놓아 볼까요?" else if (previewItemId != null) "우리 방에 놓아 볼까요?" else activity, color = WarmInk, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
@@ -195,6 +199,7 @@ internal fun Room(
                         view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                         view.onInteraction = { activity = "함께 놀아 줘서 고마워!" }
                         view.onActivityChanged = { activity = it }
+                        view.backdrop = Mint.toArgb()
                         room = view
                     } },
                     update = { it.configure(equipped, ui.settings.animationEnabled && previewItemId == null, working, if (away != null) null else previewItemId, stage) },
@@ -211,17 +216,17 @@ internal fun Room(
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                IconButton(onClick = { controls = !controls }) { Icon(Icons.Rounded.RotateRight, "방 시점 조절", tint = WarmInk) }
+                IconButton(onClick = { controls = !controls }) { Icon(Icons.AutoMirrored.Rounded.RotateRight, "방 시점 조절", tint = WarmInk) }
                 if (animationChanged != null) IconButton(onClick = { animationChanged(!ui.settings.animationEnabled) }, enabled = !ui.busy) {
                     Icon(if (ui.settings.animationEnabled) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (ui.settings.animationEnabled) "삐약이 움직임 멈추기" else "삐약이 움직임 재생", tint = WarmInk)
                 }
-                FilledTonalButton(onClick = { room?.playInteraction() }, colors = ButtonDefaults.filledTonalButtonColors(containerColor = androidx.compose.ui.graphics.Color.White, contentColor = WarmInk)) {
+                GameButton(onClick = { room?.playInteraction() }, color = Color.White, small = true) {
                     Icon(Icons.Rounded.TouchApp, null, Modifier.size(19.dp)); Spacer(Modifier.width(5.dp)); Text("놀아주기")
                 }
             }
             if (controls) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                IconButton(onClick = { room?.rotateBy(-15f) }) { Icon(Icons.Rounded.RotateLeft, "왼쪽으로 회전", tint = WarmInk) }
-                IconButton(onClick = { room?.rotateBy(15f) }) { Icon(Icons.Rounded.RotateRight, "오른쪽으로 회전", tint = WarmInk) }
+                IconButton(onClick = { room?.rotateBy(-15f) }) { Icon(Icons.AutoMirrored.Rounded.RotateLeft, "왼쪽으로 회전", tint = WarmInk) }
+                IconButton(onClick = { room?.rotateBy(15f) }) { Icon(Icons.AutoMirrored.Rounded.RotateRight, "오른쪽으로 회전", tint = WarmInk) }
                 IconButton(onClick = { room?.zoomBy(1.15f) }) { Icon(Icons.Rounded.ZoomIn, "방 확대", tint = WarmInk) }
                 IconButton(onClick = { room?.zoomBy(0.87f) }) { Icon(Icons.Rounded.ZoomOut, "방 축소", tint = WarmInk) }
                 IconButton(onClick = { room?.resetCamera() }) { Icon(Icons.Rounded.CenterFocusStrong, "기본 시점으로", tint = WarmInk) }
@@ -239,9 +244,7 @@ internal fun Room(
 /** A button on the room panel: where the chick lives, where it can go. `dot`: something waits there. */
 @Composable
 private fun PanelButton(icon: ImageVector, title: String, description: String, enabled: Boolean = true, dot: Boolean = false, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White, contentColor = WarmInk, disabledContainerColor = Color.White.copy(alpha = .6f), disabledContentColor = WarmInk.copy(alpha = .6f)),
-        modifier = Modifier.semantics { contentDescription = description }) {
+    GameButton(onClick = onClick, enabled = enabled, color = Color.White, small = true, modifier = Modifier.semantics { contentDescription = description }) {
         Box(contentAlignment = Alignment.TopEnd) {
             Icon(icon, null, Modifier.size(19.dp))
             if (dot) Box(Modifier.size(8.dp).background(Color(0xFFD64545), CircleShape))
@@ -289,14 +292,14 @@ private fun GrowthCard(data: AppState) {
                 Text("Lv. $level · 함께 모은 ${earned.points()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
         }
-        LinearProgressIndicator(progress = { (earned % 4800).toFloat() / 4800f }, modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50)), color = MaterialTheme.colorScheme.secondary)
+        StickerProgress((earned % 4800).toFloat() / 4800f)
         Text("다음 레벨까지 ${(4800 - earned % 4800).points()} · 아이템을 사도 레벨은 유지돼요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
     }
 }
 
 @Composable
 private fun ShopLink(onClick: () -> Unit) {
-    FilledTonalButton(onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer), contentPadding = PaddingValues(20.dp)) {
+    GameButton(onClick, modifier = Modifier.fillMaxWidth(), color = Mint, contentPadding = PaddingValues(18.dp)) {
         Icon(Icons.Rounded.Redeem, null, Modifier.size(32.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

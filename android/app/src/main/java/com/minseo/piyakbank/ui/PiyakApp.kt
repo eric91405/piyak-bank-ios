@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -54,7 +55,7 @@ fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNot
                         Spacer(Modifier.height(12.dp))
                         Text(ui.error!!)
                         Spacer(Modifier.height(20.dp))
-                        Button(onClick = viewModel::refresh, enabled = !ui.busy) { Text("다시 확인") }
+                        GameButton(onClick = viewModel::refresh, enabled = !ui.busy) { Text("다시 확인") }
                     }
                 }
             } else if (!ui.settings.onboarded) {
@@ -70,11 +71,9 @@ fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNot
                         // their measured height so a quick pause/finish tap never hits the snackbar.
                         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (selected == 0) homeControlsHeight else 0.dp)) },
                         bottomBar = {
-                            if (!wide) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                                AppTab.entries.forEachIndexed { index, tab ->
-                                    NavigationBarItem(selected == index, { selected = index }, { Icon(tab.icon, null) }, label = { Text(tab.title) })
-                                }
-                            }
+                            // The bar's hard shadow falls to the right and below, so it keeps a little more room there.
+                            if (!wide) StickerTabBar(AppTab.entries.map { it.title to it.icon }, selected, { selected = it },
+                                Modifier.navigationBarsPadding().padding(start = 12.dp, end = 16.dp, top = 6.dp, bottom = 10.dp))
                         },
                     ) { insets ->
                         Row(Modifier.fillMaxSize().padding(insets)) {
@@ -83,7 +82,8 @@ fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNot
                                 Icon(Icons.Rounded.EggAlt, "삐약뱅크", Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
                                 Spacer(Modifier.height(34.dp))
                                 AppTab.entries.forEachIndexed { index, tab ->
-                                    NavigationRailItem(selected == index, { selected = index }, { Icon(tab.icon, null) }, label = { Text(tab.title) })
+                                    NavigationRailItem(selected == index, { selected = index }, { Icon(tab.icon, null) }, label = { Text(tab.title) },
+                                        colors = NavigationRailItemDefaults.colors(indicatorColor = Sunflower, selectedIconColor = WarmInk))
                                     Spacer(Modifier.height(14.dp))
                                 }
                             }
@@ -133,10 +133,10 @@ private fun Onboarding(ui: UiState, onStart: (Int) -> Unit) {
                 isError = !valid, supportingText = { Text("1~1,000,000원 · 나중에 설정에서 바꿀 수 있어요") },
             )
             InfoText("예상 수익은 세전 단순 추정치예요. 시급과 관계없이 타이머 근무 10분에 100P, 하루 최대 4,800P를 받아요.")
-            Button(onClick = { wage.toIntOrNull()?.let(onStart) }, enabled = valid && !ui.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)) {
+            GameButton(onClick = { wage.toIntOrNull()?.let(onStart) }, enabled = valid && !ui.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 // Reserve the arrow before measuring a large-font, wrapping label.
                 Text(if (ui.busy) "방을 준비하고 있어요" else "삐약이의 방으로", modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                Spacer(Modifier.width(10.dp)); Icon(Icons.Rounded.ArrowForward, null)
+                Spacer(Modifier.width(10.dp)); Icon(Icons.AutoMirrored.Rounded.ArrowForward, null)
             }
             Text("근무 기록은 기기에 저장돼요. 앱을 삭제하면 복구할 수 없으니 설정에서 CSV로 보관해 주세요.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

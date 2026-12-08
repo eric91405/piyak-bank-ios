@@ -59,7 +59,7 @@ internal fun SheetDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     DensityAwareDialog(onDismissRequest = { if (enabled) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.padding(14.dp).widthIn(max = 650.dp).fillMaxWidth(), shape = RoundedCornerShape(30.dp), color = MaterialTheme.colorScheme.background) {
+        Surface(modifier = Modifier.padding(14.dp).widthIn(max = 650.dp).fillMaxWidth(), shape = RoundedCornerShape(30.dp), color = MaterialTheme.colorScheme.background, border = androidx.compose.foundation.BorderStroke(2.5.dp, LocalSticker.current.line)) {
             Column {
                 Row(Modifier.fillMaxWidth().padding(start = 22.dp, top = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
@@ -67,7 +67,7 @@ internal fun SheetDialog(
                 }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
-                if (bottomBar != null) Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
+                if (bottomBar != null) SheetBar {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, content = bottomBar)
                 }
@@ -107,14 +107,7 @@ internal fun spotIcon(spot: Spot): ImageVector = when (spot.kind) {
 
 /** A small rounded label with an icon: the taste book's count, a price, a time. */
 @Composable
-internal fun Tag(text: String, icon: ImageVector? = null, color: Color = MaterialTheme.colorScheme.secondaryContainer, content: Color = MaterialTheme.colorScheme.onSecondaryContainer) {
-    Surface(color = color, contentColor = content, shape = RoundedCornerShape(50)) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) Icon(icon, null, Modifier.size(17.dp))
-            Text(text, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
+internal fun Tag(text: String, icon: ImageVector? = null, color: Color = MaterialTheme.colorScheme.secondaryContainer) = StickerTag(text, color, icon)
 
 /** A snack's or a crop's still picture from the bundled thumbnails. Grey until it has been tasted or picked. */
 @Composable
@@ -147,11 +140,9 @@ internal fun <T> CardRows(items: List<T>, minWidth: Dp = 150.dp, spacing: Dp = 1
 /** A card that is picked rather than opened: a snack on the menu, a seed packet. */
 @Composable
 private fun ChoiceCard(selected: Boolean, label: String, state: String, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(20.dp), tonalElevation = if (selected) 3.dp else 1.dp,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).clearAndSetSemantics {
+    StickerBox(
+        Modifier.fillMaxWidth(), color = if (selected) Sunflower else MaterialTheme.colorScheme.surface, radius = 20.dp,
+        inner = Modifier.clickable(onClick = onClick).clearAndSetSemantics {
             contentDescription = label; stateDescription = state; this.selected = selected; role = Role.RadioButton
             onClick { onClick(); true }
         },
@@ -175,8 +166,8 @@ internal fun PlacePickerSheet(ui: UiState, viewModel: PiyakViewModel, onDismiss:
             val open = PlaceUnlock.isOpen(place.id, data.ledger)
             val selected = open && place == current
             val price = place.price ?: 0
-            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(20.dp), tonalElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth().clickable(enabled = !ui.busy, onClickLabel = if (open) "여기로 가기" else "포인트로 열기") {
+            StickerBox(Modifier.fillMaxWidth(), radius = 20.dp,
+                inner = Modifier.clickable(enabled = !ui.busy, onClickLabel = if (open) "여기로 가기" else "포인트로 열기") {
                     when {
                         selected -> onDismiss()
                         open -> { submittedAt = ui.actionRevision; viewModel.goTo(place.id) }
@@ -198,8 +189,7 @@ internal fun PlacePickerSheet(ui: UiState, viewModel: PiyakViewModel, onDismiss:
                     if (selected) Box(Modifier.size(30.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Check, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     } else if (!open) Tag(price.toLong().points(), Icons.Rounded.Lock,
-                        color = if (balance >= price) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        content = if (balance >= price) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = if (balance >= price) Sunflower else MaterialTheme.colorScheme.surfaceVariant)
                 }
             }
         }
@@ -212,7 +202,7 @@ internal fun PlacePickerSheet(ui: UiState, viewModel: PiyakViewModel, onDismiss:
             onDismissRequest = { if (!ui.busy) asking = null },
             title = { Text("${place.title} 열기") },
             text = { Text("지금 ${balance.points()}가 있어요. 열고 나면 ${(balance - price).coerceAtLeast(0).points()}가 남아요.") },
-            confirmButton = { Button(onClick = { submittedAt = ui.actionRevision; viewModel.unlockPlace(place.id) }, enabled = !ui.busy && balance >= price) { Text("${price.toLong().points()}로 열고 가기") } },
+            confirmButton = { GameButton(small = true, onClick = { submittedAt = ui.actionRevision; viewModel.unlockPlace(place.id) }, enabled = !ui.busy && balance >= price) { Text("${price.toLong().points()}로 열고 가기") } },
             dismissButton = { TextButton(onClick = { asking = null }, enabled = !ui.busy) { Text("취소") } },
         )
     }
@@ -236,8 +226,8 @@ internal fun SpotPickerSheet(place: Place, ui: UiState, onPick: (Spot) -> Unit, 
         Spots.spots(place.id).forEach { spot ->
             val detail = spotDetail(spot, data) ?: spot.caption
             val waiting = spot.kind == Spot.Kind.garden && harvestWaits(place.id, data)
-            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp), tonalElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "삐약이를 그곳으로 보내기") { onPick(spot) }.semantics(mergeDescendants = true) {
+            StickerBox(Modifier.fillMaxWidth(),
+                inner = Modifier.clickable(onClickLabel = "삐약이를 그곳으로 보내기") { onPick(spot) }.semantics(mergeDescendants = true) {
                     contentDescription = "${spot.title}. $detail"
                 }) {
                 Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -311,11 +301,9 @@ private fun RoomLayoutPicker(room: String, ui: UiState, viewModel: PiyakViewMode
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             options.forEach { option ->
                 val selected = option.id == current.id
-                Surface(
-                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                    shape = RoundedCornerShape(18.dp), tonalElevation = if (selected) 3.dp else 1.dp,
-                    modifier = Modifier.clickable(enabled = !ui.busy) { choose(option.id) }.clearAndSetSemantics {
+                StickerBox(
+                    color = if (selected) Sunflower else MaterialTheme.colorScheme.surface,
+                    inner = Modifier.clickable(enabled = !ui.busy) { choose(option.id) }.clearAndSetSemantics {
                         contentDescription = "${option.title}. ${option.summary}"; this.selected = selected; role = Role.RadioButton
                         onClick { choose(option.id); true }
                     },
@@ -413,8 +401,8 @@ internal fun SnackStallSheet(stand: String, ui: UiState, viewModel: PiyakViewMod
     SheetDialog(if (cart) "간식 수레" else "자판기", onDismiss, enabled = !ui.busy, bottomBar = {
         if (choice != null) {
             val affordable = balance >= choice.price
-            Button(onClick = { bought = choice.id; submittedAt = ui.actionRevision; viewModel.buySnack(choice.id) }, enabled = affordable && !ui.busy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(18.dp)) {
+            GameButton(onClick = { bought = choice.id; submittedAt = ui.actionRevision; viewModel.buySnack(choice.id) }, enabled = affordable && !ui.busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(if (affordable) "${choice.name} 사 주기 · ${choice.price.toLong().points()}" else "${(choice.price - balance).points()} 더 필요해요", textAlign = TextAlign.Center)
             }
             Text(if (affordable) "사고 나면 ${(balance - choice.price).points()}가 남아요" else "휴식을 뺀 타이머 10분마다 100P를 받아요",
@@ -470,15 +458,15 @@ internal fun GardenSheet(ui: UiState, viewModel: PiyakViewModel, onPlanted: (Cro
     val choice = Garden.find(selected)
     SheetDialog("내 텃밭", onDismiss, enabled = !ui.busy, bottomBar = {
         if (planting != null) {
-            Button(onClick = { pending = "harvest:${planting.crop.id}"; submittedAt = ui.actionRevision; viewModel.harvest() }, enabled = planting.isReady && !ui.busy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(18.dp)) {
+            GameButton(onClick = { pending = "harvest:${planting.crop.id}"; submittedAt = ui.actionRevision; viewModel.harvest() }, enabled = planting.isReady && !ui.busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(if (planting.isReady) "${planting.crop.name} 수확하기" else "아직 자라는 중이에요", textAlign = TextAlign.Center)
             }
             Text(if (planting.isReady) "수확해도 포인트는 생기지 않아요" else "근무 타이머를 켜 두면 자라요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else if (choice != null) {
             val affordable = balance >= choice.price
-            Button(onClick = { pending = "plant:${choice.id}"; submittedAt = ui.actionRevision; viewModel.plant(choice.id) }, enabled = affordable && !ui.busy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(18.dp)) {
+            GameButton(onClick = { pending = "plant:${choice.id}"; submittedAt = ui.actionRevision; viewModel.plant(choice.id) }, enabled = affordable && !ui.busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text(if (affordable) "${choice.name} 씨앗 심기 · ${choice.price.toLong().points()}" else "${(choice.price - balance).points()} 더 필요해요", textAlign = TextAlign.Center)
             }
             Text(if (affordable) "사고 나면 ${(balance - choice.price).points()}가 남아요" else "휴식을 뺀 타이머 10분마다 100P를 받아요",
@@ -487,19 +475,16 @@ internal fun GardenSheet(ui: UiState, viewModel: PiyakViewModel, onPlanted: (Cro
     }) {
         val harvested = remember(data.ledger) { Garden.harvested(data.ledger) }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Tag("수확 도감 ${Garden.crops.count { (harvested[it.id] ?: 0) > 0 }} / ${Garden.crops.size}", Icons.Rounded.ShoppingBasket,
-                color = MaterialTheme.colorScheme.tertiaryContainer, content = MaterialTheme.colorScheme.onTertiaryContainer)
+            Tag("수확 도감 ${Garden.crops.count { (harvested[it.id] ?: 0) > 0 }} / ${Garden.crops.size}", Icons.Rounded.ShoppingBasket, color = Mint)
             PointBadge(balance)
         }
-        if (planting != null) Surface(color = if (planting.isReady) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-            contentColor = if (planting.isReady) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(24.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        if (planting != null) StickerBox(Modifier.fillMaxWidth(), color = if (planting.isReady) Sunflower else MaterialTheme.colorScheme.surface,
+            radius = 22.dp, depth = 4.dp, inner = Modifier.semantics(mergeDescendants = true) {}) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AssetPicture("crop_${planting.crop.id}", Modifier.fillMaxWidth().height(120.dp), scale = (.55 + .45 * planting.progress).toFloat())
                 Text(if (planting.isReady) "${planting.crop.name} 다 자랐어요!" else "${planting.crop.name} 자라는 중", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                 Text(GardenText.stage(planting.stage), style = MaterialTheme.typography.labelLarge)
-                LinearProgressIndicator(progress = { planting.progress.toFloat() }, modifier = Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(50)),
-                    color = MaterialTheme.colorScheme.tertiary, trackColor = MaterialTheme.colorScheme.surfaceVariant)
+                StickerProgress(planting.progress.toFloat(), fill = Mint, height = 14.dp)
                 Text(if (planting.isReady) "근무 ${GardenText.hours(planting.crop.growMillis)}을 채웠어요. 수확하면 수확 도감에 남아요."
                     else "근무 ${GardenText.duration(planting.remainingMillis)} 더 하면 다 자라요 · 지금 ${GardenText.duration(planting.grownMillis)}",
                     style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
