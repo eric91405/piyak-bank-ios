@@ -127,6 +127,8 @@ object DomainEngine {
         validate(state); Bounds.clock(now)
         val item = Catalog.find(itemId) ?: throw DomainException(ErrorCode.NOT_FOUND)
         requireDomain(state.owned.none { it.catalogId == itemId }, ErrorCode.ALREADY_OWNED)
+        // A place's own prop is only shown there, so it is sold once the place is open.
+        item.slot.outdoorPlace?.let { place -> requireDomain(PlaceUnlock.isOpen(place, state.ledger), ErrorCode.PLACE_LOCKED) }
         requireDomain(balance(state) >= item.price, ErrorCode.INSUFFICIENT_POINTS)
         val owned = state.owned.map {
             if (equip && Catalog.find(it.catalogId)?.slot == item.slot) it.copy(equipped = false) else it

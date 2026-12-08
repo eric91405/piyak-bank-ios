@@ -182,4 +182,8 @@ internal fun slotIcon(slot: DecorSlot): ImageVector = when (slot) {
     DecorSlot.headband -> Icons.Rounded.AutoAwesome
     DecorSlot.neck -> Icons.Rounded.Favorite
     DecorSlot.bodyFront -> Icons.Rounded.Checkroom
+    DecorSlot.streetProp -> Icons.Rounded.Storefront
+    DecorSlot.farmProp -> Icons.Rounded.Agriculture
+    DecorSlot.roofProp -> Icons.Rounded.Apartment
+    DecorSlot.campProp -> Icons.Rounded.Forest
 }

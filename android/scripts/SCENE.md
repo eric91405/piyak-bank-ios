@@ -1,7 +1,10 @@
 # Android room model pipeline
 
-The Android room contains the original project's 81 SceneKit models. It does not
-replace them with icons, sprites, external assets, a WebView or a network service.
+The Android room contains the original project's 81 room and outfit SceneKit
+models. The catalog has 97 items; the other 16 are the props of the four outdoor
+places, which are modelled with those places (`PiyakOutdoorDecor.swift`) and are
+not part of the room scene. It does not replace them with icons, sprites, external
+assets, a WebView or a network service.
 `ExportScene.swift` reads the original source and tessellates SceneKit's parametric
 geometry from its explicit dimensions on the CPU. Model I/O's bridge was found to
 silently substitute unit boxes and spheres, so it is deliberately not used. Meshes
@@ -26,24 +29,36 @@ and Android render. Cross-section axes now carry their orientation along the
 curve; closed curves distribute residual twist across the loop. Small matching
 spheres close the cactus branch tips. The asset checker requires both cactus arms'
 corresponding ring normals to stay aligned, catching the former `-1` dot product
-even though that mesh had valid indices and bounding boxes. The regenerated final
-bundle contains 363 shared meshes and 246,752 triangles.
+even though that mesh had valid indices and bounding boxes.
+
+The 1.2 clay redesign replaced the radius-one body sphere with a custom body mesh
+and a wider head. The exporter reads the custom geometry's own vertices, so the
+regression sentinels are now the head's width (2) and the body's height (1.28).
+The behavior effects gained two hearts; notes and sleep letters are text and stay
+out of the mesh bundle. The regenerated bundle contains 403 shared meshes and
+273,756 triangles.
 
 Generate on a Mac, one process at a time with simulators closed:
 
 ```sh
 nice -n 15 xcrun swiftc -j 1 PiyakBank/Views/PiyakScene.swift \
-  PiyakBank/Shared/PiyakActivityPlan.swift PiyakBank/Views/PiyakBehavior.swift \
+  PiyakBank/Shared/PiyakActivityPlan.swift PiyakBank/Shared/PiyakRoomLayout.swift \
+  PiyakBank/Shared/PiyakSpots.swift PiyakBank/Views/PiyakBehavior.swift \
   android/scripts/ExportScene.swift -o /tmp/piyak-android-scene-export
 nice -n 15 /tmp/piyak-android-scene-export "$PWD"
 python3 android/scripts/check_scene_assets.py
 ```
 
+`ExportScene.swift` carries its own copy of the `DecorSlot` cases, because the
+original lives in a SwiftData file that a command-line tool cannot compile. The
+asset checker compares that copy with `Economy.swift` and fails when they differ.
+
 When the shared scene source changes, also run `scripts/GenerateAssets.swift` to
 refresh the iOS/watchOS thumbnails, mascots, icons and source fingerprint. Copy the
-81 refreshed iOS `thumb_*.imageset/image.png` files to Android's
+97 refreshed iOS `thumb_*.imageset/image.png` files to Android's
 `app/src/main/assets/thumbs/`, and refresh the app and Wear `piyak_icon.png` copies
-from the generated iOS app icon. Shared portrait renderer changes must also bump
+from the generated iOS app icon, and keep `launcher_colors.xml` at the middle of the
+icon's own background so the adaptive icon's edge does not show a seam. Shared portrait renderer changes must also bump
 `WatchPortrait.rendererVersion` so Apple Watch does not retain old artwork.
 
 `scene.json` stores the source fingerprint, rig rest poses, all nine background

@@ -1,10 +1,10 @@
 name: Validate Android and Wear OS
 on:
   pull_request:
-    paths: ['android/**', '.github/workflows/android.yml', 'PiyakBank/Views/PiyakScene.swift', 'PiyakBank/Shared/PiyakActivityPlan.swift', 'PiyakBank/Views/PiyakBehavior.swift']
+    paths: ['android/**', '.github/workflows/android.yml', 'PiyakBank/Views/PiyakScene.swift', 'PiyakBank/Shared/Economy.swift', 'PiyakBank/Shared/PiyakActivityPlan.swift', 'PiyakBank/Shared/PiyakRoomLayout.swift', 'PiyakBank/Shared/PiyakSpots.swift', 'PiyakBank/Views/PiyakBehavior.swift']
   push:
     branches: [main]
-    paths: ['android/**', '.github/workflows/android.yml', 'PiyakBank/Views/PiyakScene.swift', 'PiyakBank/Shared/PiyakActivityPlan.swift', 'PiyakBank/Views/PiyakBehavior.swift']
+    paths: ['android/**', '.github/workflows/android.yml', 'PiyakBank/Views/PiyakScene.swift', 'PiyakBank/Shared/Economy.swift', 'PiyakBank/Shared/PiyakActivityPlan.swift', 'PiyakBank/Shared/PiyakRoomLayout.swift', 'PiyakBank/Shared/PiyakSpots.swift', 'PiyakBank/Views/PiyakBehavior.swift']
 permissions:
   contents: read
 concurrency:

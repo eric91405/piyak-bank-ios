@@ -378,8 +378,11 @@ enum ExportScene {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         let economy = try String(contentsOf: root.appendingPathComponent("PiyakBank/Shared/Economy.swift"), encoding: .utf8)
         let regex = try NSRegularExpression(pattern: #"\.init\(id: "([A-Za-z]+\.[a-z_]+)""#)
-        let ids = regex.matches(in: economy, range: NSRange(economy.startIndex..., in: economy)).map { String(economy[Range($0.range(at: 1), in: economy)!]) }
-        guard ids.count == 81, Set(ids).count == 81 else { throw Failure(message: "Expected all 81 catalog models") }
+        let catalog = regex.matches(in: economy, range: NSRange(economy.startIndex..., in: economy)).map { String(economy[Range($0.range(at: 1), in: economy)!]) }
+        // The room scene holds the room decorations and outfits. Each outdoor place's own
+        // prop (streetProp…campProp) is modelled with that place, not in PiyakScene.swift.
+        let ids = catalog.filter { DecorSlot(rawValue: String($0.split(separator: ".")[0]))?.outdoorPlace == nil }
+        guard catalog.count == 97, Set(catalog).count == 97, ids.count == 81 else { throw Failure(message: "Expected 97 catalog entries, 81 of them room and outfit models") }
         let baseScene = PiyakScene.make(equipped: [:], animated: false)
         let chick = baseScene.rootNode.childNode(withName: "piyak", recursively: false)!
         let base = try export(chick, relativeTo: baseScene.rootNode)
@@ -427,8 +430,10 @@ enum ExportScene {
         let behavior = PiyakBehavior(scene: baseScene, equipped: [:], announce: { _ in })
         _ = behavior // Retain while exporting its original book, watering can and drops.
         let added = Array(chick.childNodes.dropFirst(priorChickCount))
+        guard added.count == 10 else { throw Failure(message: "Behavior props changed: expected book, watering can, six drops and two hearts") }
         for (i, child) in added.enumerated() {
-            let name = i == 0 ? "book" : i == 1 ? "wateringCan" : "drop.\(i-2)"
+            // PiyakBehavior adds, in order: the book, the watering can, six drops and two hearts.
+            let name = i == 0 ? "book" : i == 1 ? "wateringCan" : i < 8 ? "drop.\(i-2)" : "heart.\(i-8)"
             effects[name] = try export(child, relativeTo: chick, useRigs: false, fixedRig: "piyak", ignoreHidden: true)
         }
         let sceneSource = try Data(contentsOf: root.appendingPathComponent("PiyakBank/Views/PiyakScene.swift"))
@@ -438,4 +443,23 @@ enum ExportScene {
         try meshData.write(to: output.appendingPathComponent("meshes.bin"), options: .atomic)
         print("Exported \(ids.count) catalog items; \(meshIDs.count) shared meshes, \(triangleCount) triangles; \(meshData.count) mesh bytes")
     }
+}
+
+/// `PiyakSpots.swift` names the catalog slots. The exporter does not compile the SwiftData
+/// store (`Economy.swift`), so the slot names are repeated here; a slot missing from this
+/// list fails the build, and `check_scene_assets.py` compares the list with the original.
+enum DecorSlot: String, CaseIterable {
+    case bg, wallDeco, bigFurniture, floorProp, rug, headTop, eyes, headband, neck, bodyFront
+    case streetProp, farmProp, roofProp, campProp
+
+    var outdoorPlace: String? {
+        switch self {
+        case .streetProp: "street"
+        case .farmProp: "farm"
+        case .roofProp: "roof"
+        case .campProp: "camp"
+        default: nil
+        }
+    }
+    static func placeProp(_ place: String) -> DecorSlot? { allCases.first { $0.outdoorPlace == place } }
 }

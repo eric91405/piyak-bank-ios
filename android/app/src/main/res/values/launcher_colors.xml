@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Exact lavender from the existing mascot image, so its opaque edge blends into this layer. -->
-    <color name="piyak_launcher_background">#D1C4F2</color>
+    <!-- The middle of the mascot image's violet gradient (#9C8AEE down to #6553C2), so its opaque edge blends into this layer. -->
+    <color name="piyak_launcher_background">#816FD8</color>
 </resources>

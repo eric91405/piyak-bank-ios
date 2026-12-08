@@ -62,7 +62,8 @@ class SceneRenderingTest {
         var outfitCount = 0
         try {
             val assets = SceneAssets.load(context.assets)
-            val items = Catalog.items.sortedWith(compareBy({ it.slot.name }, { it.id }))
+            // Each outdoor place's own prop is modelled with that place, not in the room scene.
+            val items = Catalog.items.filter { it.slot.outdoorPlace == null }.sortedWith(compareBy({ it.slot.name }, { it.id }))
             assertEquals("Every original item must be covered", 81, items.size)
             assertEquals(81, items.map { it.id }.toSet().size)
             val groups = items.groupBy { it.slot.name }.toSortedMap()

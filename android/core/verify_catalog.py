@@ -12,6 +12,6 @@ ios = re.findall(
     swift,
 )
 android = re.findall(r'CatalogItem\("([^"]+)", DecorSlot\.(\w+), "([^"]+)", (\d+), (true|false)\)', kotlin)
-if len(ios) != 81 or ios != android:
-    raise SystemExit("Catalog parity failed: expected all 81 iOS entries in matching order and with matching metadata.")
-print("Catalog parity verified: 81 matching IDs, slots, names, prices, and ownership flags.")
+if len(ios) != 97 or ios != android:
+    raise SystemExit("Catalog parity failed: expected all 97 iOS entries in matching order and with matching metadata.")
+print("Catalog parity verified: 97 matching IDs, slots, names, prices, and ownership flags.")

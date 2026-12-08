@@ -34,9 +34,10 @@ internal fun ShopScreen(ui: UiState, viewModel: PiyakViewModel) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val categories = listOf("모두", "우리 방", "삐약이", "보유함")
     val owned = remember(data.owned) { data.owned.associateBy { it.catalogId } }
-    val slots = DecorSlot.entries.filter { category != 1 && category != 2 || it.isRoom == (category == 1) }
+    // Each outdoor place's own prop is sold at that place, not in this shop.
+    val slots = DecorSlot.entries.filter { it.outdoorPlace == null && (category != 1 && category != 2 || it.isRoom == (category == 1)) }
     val items = remember(category, slot, owned) { Catalog.items.filter {
-        (category != 1 || it.slot.isRoom) && (category != 2 || !it.slot.isRoom) &&
+        it.slot.outdoorPlace == null && (category != 1 || it.slot.isRoom) && (category != 2 || !it.slot.isRoom) &&
             (category != 3 || owned.containsKey(it.id)) && (slot == null || it.slot.name == slot)
     } }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
