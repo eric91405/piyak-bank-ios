@@ -10,7 +10,7 @@ iOS 1.1·1.2에 맞춰 카탈로그·장면·기능을 옮기는 작업이다. *
 | --- | --- | --- |
 | 카탈로그 | **97종 일치 통과** | `python3 android/core/verify_catalog.py`. 방·의상 81종 + 바깥 장소 전용 소품 16종 |
 | 방 장면 메시 | **81종, 메시 403개, 삼각형 273,756개 통과** | `python3 android/scripts/check_scene_assets.py`. 1.2 클레이 디자인 원본에서 다시 내보냄 |
-| 코어 JVM | **53개 통과**, 실패·오류·skip 0 | `:core:test`, `core/build/test-results/` XML |
+| 코어 JVM | **93개 통과**, 실패·오류·skip 0 | `:core:test`, `core/build/test-results/` XML |
 | 앱·Wear JVM, Lint, Debug·Release 빌드, 정렬 | **실행하지 못함** | 개발 Mac의 Android SDK가 연결되지 않은 외장 드라이브에 있어 `SDK location not found`로 중단 |
 | 기기·에뮬레이터 테스트, production GLES | **실행하지 않음** | 새 메시·화면에 대한 GPU·UI 증거 없음 |
 
