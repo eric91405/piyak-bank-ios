@@ -1,10 +1,10 @@
 name: Validate Android and Wear OS
 on:
   pull_request:
-    paths: ['android/**', '.github/workflows/android.yml', 'PiyakBank/Views/PiyakScene.swift', 'PiyakBank/Shared/PiyakActivityPlan.swift', 'PiyakBank/Views/PiyakBehavior.swift']
+    paths: ['android/**', '.github/workflows/android.yml', 'PiyakBank/Views/PiyakScene.swift', 'PiyakBank/Shared/Economy.swift', 'PiyakBank/Shared/PiyakActivityPlan.swift', 'PiyakBank/Shared/PiyakRoomLayout.swift', 'PiyakBank/Shared/PiyakSpots.swift', 'PiyakBank/Shared/Garden.swift', 'PiyakBank/Shared/Snacks.swift', 'PiyakBank/Views/PiyakBehavior.swift', 'PiyakBank/Views/PiyakRoomShell.swift', 'PiyakBank/Views/PiyakOutdoor*.swift', 'PiyakBank/Views/PiyakSnackCart.swift', 'PiyakBank/Views/PiyakSnackModels.swift', 'PiyakBank/Views/PiyakPlaceModels.swift']
   push:
     branches: [main]
-    paths: ['android/**', '.github/workflows/android.yml', 'PiyakBank/Views/PiyakScene.swift', 'PiyakBank/Shared/PiyakActivityPlan.swift', 'PiyakBank/Views/PiyakBehavior.swift']
+    paths: ['android/**', '.github/workflows/android.yml', 'PiyakBank/Views/PiyakScene.swift', 'PiyakBank/Shared/Economy.swift', 'PiyakBank/Shared/PiyakActivityPlan.swift', 'PiyakBank/Shared/PiyakRoomLayout.swift', 'PiyakBank/Shared/PiyakSpots.swift', 'PiyakBank/Shared/Garden.swift', 'PiyakBank/Shared/Snacks.swift', 'PiyakBank/Views/PiyakBehavior.swift', 'PiyakBank/Views/PiyakRoomShell.swift', 'PiyakBank/Views/PiyakOutdoor*.swift', 'PiyakBank/Views/PiyakSnackCart.swift', 'PiyakBank/Views/PiyakSnackModels.swift', 'PiyakBank/Views/PiyakPlaceModels.swift']
 permissions:
   contents: read
 concurrency:
@@ -35,6 +35,7 @@ jobs:
         run: |
           python3 core/verify_catalog.py
           python3 scripts/check_scene_assets.py
+          python3 scripts/check_place_assets.py
       - name: Tests, lint, phone and watch release bundles
         run: ./gradlew --no-daemon --max-workers=2 :core:test :app:testDebugUnitTest :wear:testDebugUnitTest :app:lintRelease :wear:lintRelease :app:assembleDebug :wear:assembleDebug :app:bundleRelease :wear:bundleRelease
       - name: Compile isolated device UI tests

@@ -36,6 +36,8 @@ class PiyakApplication : Application() {
 class PiyakRepository(
     private val app: Application,
     private val db: BankDatabase = BankDatabase(app),
+    private val progress: (PersistentState, Long) -> Unit = { state, now -> WorkProgressNotifier.synchronize(app, state, now) },
+    // Last, so a test can pass its own as the trailing lambda.
     private val reminders: (PersistentState, Boolean) -> Unit = { state, delivered -> ReminderScheduler.synchronize(app, state, delivered) },
 ) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -55,7 +57,9 @@ class PiyakRepository(
             try {
                 var state = db.read()
                 if (state == null) {
-                    state = PersistentState(DomainEngine.fresh(clock()))
+                    // A new bank starts at this year's minimum wage; onboarding lets it be changed.
+                    val now = clock()
+                    state = PersistentState(DomainEngine.fresh(now), UserSettings(wage = EarningsCalculator.defaultWage(now.wallMillis)))
                     db.save(state, null)
                 }
                 val checked = DomainEngine.checkpoint(state.data, clock())
@@ -94,7 +98,7 @@ class PiyakRepository(
                 db.save(next, prior.revision)
                 current = next
                 publish(next)
-                mutable.update { it.copy(busy = false, message = message, actionRevision = it.actionRevision + 1) }
+                mutable.update { it.copy(busy = false, message = message.ifEmpty { null }, actionRevision = it.actionRevision + 1) }
                 true
             } catch (e: CancellationException) {
                 mutable.update { it.copy(busy = false) }
@@ -107,14 +111,47 @@ class PiyakRepository(
     suspend fun updateNotifications(enabled: Boolean) = mutate("알림 설정을 저장했어요.") { state, _ -> SettingsPolicy.notifications(state, enabled) }
     suspend fun updateAnimation(enabled: Boolean) = mutate("움직임 설정을 저장했어요.") { state, _ -> SettingsPolicy.animation(state, enabled) }
     suspend fun updateReminderMinutes(value: Int) = mutate("알림 간격을 저장했어요.") { state, _ -> SettingsPolicy.reminderMinutes(state, value) }
-    private fun showError(e: Exception) {
-        val message = when (e) {
-            is DomainException -> e.code.messageKorean
-            is IllegalArgumentException, is IllegalStateException -> e.message ?: "저장된 기록을 확인하지 못했어요. 원본은 보존됩니다."
-            else -> "저장하거나 읽지 못했어요. 기존 기록은 보존됩니다. 저장 공간을 확인하고 다시 시도해 주세요."
+    /** A settings intent with nothing to announce: the screen itself shows the change. */
+    suspend fun updateQuietly(change: (PersistentState) -> PersistentState) = mutate("") { state, _ -> change(state) }
+    /**
+     * Bookkeeping nobody asked for, such as which badges were already celebrated. It leaves the
+     * message on screen and the busy state alone, and a failed write is simply tried again later:
+     * nothing is published unless the database took it.
+     */
+    suspend fun record(change: (PersistentState) -> PersistentState): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            try {
+                val prior = db.read() ?: return@withLock false
+                val changed = change(prior)
+                if (changed == prior) return@withLock true
+                val next = changed.copy(revision = Math.addExact(prior.revision, 1))
+                db.save(next, prior.revision)
+                current = next
+                publish(next)
+                true
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { false }
         }
-        mutable.update { it.copy(busy = false, error = message) }
     }
+    /**
+     * A work button outside the app's own screens (the ongoing notification, the widget, the quick
+     * settings tile). `shown` is the work that button was drawn for; the latest commit decides.
+     * Returns what to tell the user; a refusal is thrown and nothing is saved.
+     */
+    suspend fun external(action: WatchAction, shown: WorkActions.Shown): String = withContext(Dispatchers.IO) {
+        val message = mutex.withLock {
+            val prior = db.read() ?: error(WorkActions.unavailable)
+            val outcome = WorkActions.apply(prior.data, prior.instanceId, prior.settings.onboarded, prior.settings.wage, action, shown, clock())
+            val next = prior.copy(data = outcome.data, revision = Math.addExact(prior.revision, 1))
+            db.save(next, prior.revision)
+            current = next
+            publish(next)
+            outcome.message
+        }
+        synchronizeSystem()
+        message
+    }
+    private fun showError(e: Exception) { mutable.update { it.copy(busy = false, error = describe(e)) } }
     fun clearError() { mutable.update { it.copy(error = null) } }
     fun clearMessage() { mutable.update { it.copy(message = null) } }
     suspend fun snapshot(): PersistentState = withContext(Dispatchers.IO) { mutex.withLock { db.read() ?: error("데이터 준비 중이에요.") } }
@@ -122,6 +159,7 @@ class PiyakRepository(
         val state = mutex.withLock { current } ?: return@withLock
         // Side effects never turn a successful database commit into a failed money operation.
         try { reminders(state, false) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+        try { progress(state, clock().wallMillis) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
         try { PiyakWidget.updateAll(app, state, clock()) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
         try { WearSync.publish(app, state, clock()) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
         currentCoroutineContext().ensureActive()
@@ -177,6 +215,14 @@ class PiyakRepository(
         }
         return "\uFEFF" + lines.joinToString("\r\n") + "\r\n"
     }
+    companion object {
+        /** What to tell the user when something was refused or could not be saved. */
+        fun describe(e: Exception): String = when (e) {
+            is DomainException -> e.code.messageKorean
+            is IllegalArgumentException, is IllegalStateException -> e.message ?: "저장된 기록을 확인하지 못했어요. 원본은 보존됩니다."
+            else -> "저장하거나 읽지 못했어요. 기존 기록은 보존됩니다. 저장 공간을 확인하고 다시 시도해 주세요."
+        }
+    }
 }
 
 class PiyakViewModel(application: Application) : AndroidViewModel(application) {
@@ -211,7 +257,24 @@ class PiyakViewModel(application: Application) : AndroidViewModel(application) {
     fun addRecord(segments: List<Segment>) = act("기록을 추가했어요. 꾸미기 포인트는 변하지 않아요.") { s, t -> s.copy(data = DomainEngine.addRecord(s.data, segments, t)) }
     fun editRecord(id: String, revision: Long, segments: List<Segment>) = act("기록을 수정했어요. 꾸미기 포인트는 유지돼요.") { s, t -> s.copy(data = DomainEngine.editRecord(s.data, id, revision, segments, t)) }
     fun deleteRecord(id: String, revision: Long) = act("기록을 삭제했어요. 꾸미기 포인트는 유지돼요.") { s, _ -> s.copy(data = DomainEngine.deleteRecord(s.data, id, revision)) }
-    fun reset() = act("모든 기록을 초기화했어요.") { s, t -> PersistentState(DomainEngine.fresh(t), revision = s.revision) }
+    fun reset() = act("모든 기록을 초기화했어요.") { s, t -> PersistentState(DomainEngine.fresh(t), UserSettings(wage = EarningsCalculator.defaultWage(t.wallMillis)), revision = s.revision) }
+    private fun quietly(change: (PersistentState) -> PersistentState) { viewModelScope.launch { repository.updateQuietly(change) } }
+    /** Paying for a place and going there are one saved step: the ledger and the place move together. */
+    fun unlockPlace(id: String) = act("새 장소를 열었어요. 이제 언제든 갈 수 있어요.") { s, t ->
+        SettingsPolicy.place(s.copy(data = DomainEngine.unlockPlace(s.data, id, t)), id)
+    }
+    fun goTo(place: String) = quietly { SettingsPolicy.place(it, place) }
+    fun chooseLayout(room: String, layout: String) = quietly { SettingsPolicy.layout(it, room, layout) }
+    fun buySnack(id: String) = act(SnackStall.find(id)?.line ?: "맛있게 먹었어요.") { s, t -> s.copy(data = DomainEngine.buySnack(s.data, id, t)) }
+    fun plant(id: String) = act("씨앗을 심었어요. 근무 타이머를 켜고 일하면 자라요.") { s, t -> s.copy(data = DomainEngine.plant(s.data, id, t)) }
+    fun harvest() = act("다 자란 작물을 수확했어요.") { s, t -> s.copy(data = DomainEngine.harvest(s.data, t)) }
+    fun updateAllowance(enabled: Boolean) = quietly { SettingsPolicy.allowance(it, enabled) }
+    fun updateFirstWeekday(value: Int) = quietly { SettingsPolicy.firstWeekday(it, value) }
+    fun updatePayday(value: Int) = quietly { SettingsPolicy.payday(it, value) }
+    fun updatePeriodStart(value: Int) = quietly { SettingsPolicy.periodStart(it, value) }
+    fun updateGoal(value: Int) = quietly { SettingsPolicy.goal(it, value) }
+    fun updateProgressNotification(enabled: Boolean) = quietly { SettingsPolicy.progressNotification(it, enabled) }
+    fun badgesSeen(ids: Set<String>) { viewModelScope.launch { repository.record { SettingsPolicy.badgesSeen(it, ids) } } }
     fun clearMessage() = repository.clearMessage()
     fun clearError() = repository.clearError()
     fun refresh() { viewModelScope.launch { repository.refresh() } }

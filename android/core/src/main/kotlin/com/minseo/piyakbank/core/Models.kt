@@ -39,11 +39,18 @@ data class AppState(
 )
 
 @Suppress("EnumEntryName")
-enum class DecorSlot(val isRoom: Boolean, val label: String) {
+enum class DecorSlot(val isRoom: Boolean, val label: String, val outdoorPlace: String? = null) {
     bg(true, "배경"), wallDeco(true, "벽 장식"), bigFurniture(true, "가구"),
     floorProp(true, "소품"), rug(true, "러그"), headTop(false, "모자"),
     eyes(false, "안경"), headband(false, "머리 장식"), neck(false, "목 장식"),
     bodyFront(false, "의상"),
+    // One prop of its own for each outdoor place; it is only seen there.
+    streetProp(false, "골목 소품", "street"), farmProp(false, "텃밭 소품", "farm"),
+    roofProp(false, "옥상 소품", "roof"), campProp(false, "캠핑 소품", "camp");
+
+    companion object {
+        fun placeProp(place: String): DecorSlot? = entries.firstOrNull { it.outdoorPlace == place }
+    }
 }
 data class CatalogItem(
     val id: String,
@@ -63,6 +70,11 @@ enum class ErrorCode(val messageKorean: String) {
     RECORD_CHANGED("다른 화면에서 기록이 변경됐어요. 다시 열어 최신 기록을 확인해 주세요."),
     ALREADY_OWNED("이미 보유한 아이템이에요."),
     INSUFFICIENT_POINTS("포인트가 부족해요. 근무를 마치면 포인트를 받을 수 있어요."),
+    PLACE_LOCKED("이 장소를 먼저 열어야 살 수 있어요. 홈에서 장소를 고르는 곳에서 열 수 있어요."),
+    PLACE_OPEN("이미 열어 둔 장소예요."),
+    PLOT_BUSY("텃밭에 이미 작물이 자라고 있어요. 수확한 뒤에 새로 심을 수 있어요."),
+    NOT_READY("아직 다 자라지 않았어요. 근무 타이머를 켜고 일하면 자라요."),
+    NOTHING_PLANTED("텃밭에 심은 작물이 없어요."),
 }
 class DomainException(val code: ErrorCode) : IllegalStateException(code.messageKorean)
 

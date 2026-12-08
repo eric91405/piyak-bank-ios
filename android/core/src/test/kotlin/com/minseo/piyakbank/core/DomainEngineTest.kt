@@ -15,8 +15,13 @@ class DomainEngineTest {
     }
 
     @Test fun catalogMatchesAll81SharedIdsAndFourDefaults() {
-        assertEquals(81, Catalog.items.size)
-        assertEquals(81, Catalog.items.map { it.id }.toSet().size)
+        assertEquals(97, Catalog.items.size)
+        assertEquals(97, Catalog.items.map { it.id }.toSet().size)
+        assertEquals(81, Catalog.items.count { it.slot.outdoorPlace == null })
+        DecorSlot.entries.filter { it.outdoorPlace != null }.forEach { slot ->
+            assertEquals(4, Catalog.items.count { it.slot == slot })
+            assertEquals(slot, DecorSlot.placeProp(slot.outdoorPlace!!))
+        }
         assertEquals(4, Catalog.items.count { it.defaultOwned })
         assertTrue(Catalog.items.all { it.id.startsWith(it.slot.name + ".") })
         DomainEngine.validate(fresh())
@@ -184,6 +189,17 @@ class DomainEngineTest {
         assertEquals(1, reequipped.owned.count { it.equipped && Catalog.find(it.catalogId)!!.slot == DecorSlot.bodyFront })
         assertEquals(4050L, DomainEngine.balance(reequipped))
         DomainEngine.validate(reequipped)
+    }
+
+    @Test fun placePropsAreSoldOnlyOnceTheirPlaceIsOpen() {
+        val earned = DomainEngine.finish(working(), after(28_800_000))
+        failure(ErrorCode.PLACE_LOCKED) { DomainEngine.purchase(earned, "farmProp.beehive", after(28_800_000)) }
+        assertEquals(4800L, DomainEngine.balance(earned))
+        // The street is free, so its props are on sale from the start.
+        val bought = DomainEngine.purchase(earned, "streetProp.mailbox", after(28_800_000))
+        assertEquals(4200L, DomainEngine.balance(bought))
+        assertTrue(bought.owned.single { it.catalogId == "streetProp.mailbox" }.equipped)
+        DomainEngine.validate(bought)
     }
 
     @Test fun insufficientFundsCannotPartiallyGrantOwnershipOrChangeLedger() {

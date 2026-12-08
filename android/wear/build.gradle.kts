@@ -40,9 +40,17 @@ android {
         java.srcDir("../app/src/main/java/com/minseo/piyakbank/scene")
         assets.srcDir("../app/src/main/assets")
     }
+    // The watch shows the room only. The outdoor places (about 13 MB of meshes) stay out of its
+    // package; the rest of this list is the build tools' own default, which setting it replaces.
+    androidResources {
+        ignoreAssetsPatterns += listOf("!.svn", "!.git", "!.ds_store", "!*.scc", ".*", "<dir>_*", "!CVS", "!thumbs.db", "!picasa.ini", "!*~",
+            "!places.bin", "!places.json", "!picture-*", "!snack_*", "!crop_*", "!<dir>licenses")
+    }
     lint { abortOnError = true; checkReleaseBuilds = true }
 }
 dependencies {
+    // The shared scene sources take the room's layouts and the chick's plan from the core.
+    implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.fragment:fragment:1.8.9")

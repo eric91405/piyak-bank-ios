@@ -51,6 +51,9 @@ internal fun HistoryScreen(ui: UiState, viewModel: PiyakViewModel) {
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     var submittedAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    var paySettings by rememberSaveable { mutableStateOf(false) }
+    // Pre-tax estimates for this week and the settlement periods; a minute is fine enough for a running shift.
+    val insights = remember(data.records, data.active?.segments, ui.settings.pay, ui.now / 60_000, zone) { PayInsights.of(data, ui.settings.pay, ui.now, zone) }
     val completedAmounts = remember(data.records, month, today, zone) { monthAmounts(data.records.map { it.segments }, month, ui.now, zone) }
     val amounts = completedAmounts.toMutableMap()
     data.active?.let { monthAmounts(listOf(it.segments), month, ui.now, zone).forEach { (day, amount) -> amounts[day] = (amounts[day] ?: 0L) + amount } }
@@ -70,6 +73,8 @@ internal fun HistoryScreen(ui: UiState, viewModel: PiyakViewModel) {
                 Text(monthAmount.won(), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
                 Text("선택한 달의 예상 수익 · 진행 중인 근무 포함", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
             } }
+            item(key = "pay-week") { WeekPayCard(insights) }
+            item(key = "pay-day") { PaydayCard(insights, onSettings = { paySettings = true }) }
             item { EarningsCalendar(day, today, amounts, onSelect = { selectedDay = it.toString() }) }
             item {
                 Text(day.format(KoreanDate), style = MaterialTheme.typography.titleLarge)
@@ -86,12 +91,13 @@ internal fun HistoryScreen(ui: UiState, viewModel: PiyakViewModel) {
                     Icon(Icons.Rounded.CalendarToday, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.secondary)
                     Text("아직 조용한 하루예요", style = MaterialTheme.typography.titleMedium)
                     Text("놓친 근무가 있으면 직접 기록해 보세요. 기록에는 예상 수익만 반영돼요.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { editor = "new:${UUID.randomUUID()}" }, enabled = !ui.busy) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(5.dp)); Text("근무 기록 추가") }
+                    SoftButton(onClick = { editor = "new:${UUID.randomUUID()}" }, enabled = !ui.busy) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(5.dp)); Text("근무 기록 추가") }
                 }
             }
             item { InfoText("예상 수익과 날짜는 기기의 시간대를 사용해요. 꾸미기 보상 한도는 한국 시간 기준이며, 수동 기록으로 포인트가 늘어나지 않아요.") }
         }
     }
+    if (paySettings) PaySettingsSheet(ui, viewModel, onDismiss = { paySettings = false })
     editor?.let { payload ->
         key(payload) { RecordEditor(if (payload.startsWith("new:")) null else recordFromSnapshot(payload), ui, viewModel, onDismiss = { editor = null }) }
     }
@@ -135,7 +141,9 @@ private fun EarningsCalendar(day: LocalDate, today: LocalDate, amounts: Map<Loca
                         else {
                             val date = month.atDay(value)
                             val amount = amounts[date] ?: 0L
-                            Surface(modifier = Modifier.weight(1f).padding(1.dp).selectable(selected = date == day, onClick = { onSelect(date) }, role = Role.Button).semantics { contentDescription = "${date.year}년 ${date.format(KoreanDate)}, 예상 수익 ${amount.won()}${if (date == today) ", 오늘" else ""}" }, shape = RoundedCornerShape(13.dp), color = if (date == day) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
+                            // The chosen day is a small yellow sticker; the others stay plain on the card.
+                            StickerBox(Modifier.weight(1f).padding(1.dp), color = if (date == day) Sunflower else MaterialTheme.colorScheme.surface, radius = 13.dp, depth = 0.dp, width = if (date == day) 2.dp else 0.dp,
+                                inner = Modifier.selectable(selected = date == day, onClick = { onSelect(date) }, role = Role.Button).semantics { contentDescription = "${date.year}년 ${date.format(KoreanDate)}, 예상 수익 ${amount.won()}${if (date == today) ", 오늘" else ""}" }) {
                                 Column(Modifier.heightIn(min = 65.dp).padding(vertical = 7.dp, horizontal = 1.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(if (date == today) "$value·" else "$value", style = MaterialTheme.typography.labelLarge)
                                     Text(if (amount == 0L) "—" else compactAmount(amount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -196,7 +204,7 @@ private fun RecordEditor(record: WorkRecord?, ui: UiState, viewModel: PiyakViewM
     fun update(index: Int, value: SegmentDraft) { drafts = drafts.toMutableList().also { it[index] = value }; changed = true; error = null }
     fun requestDismiss() { if (!ui.busy) { if (changed) discard = true else onDismiss() } }
     DensityAwareDialog(onDismissRequest = ::requestDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.padding(12.dp).widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight(.96f).imePadding(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.background) {
+        Surface(modifier = Modifier.padding(12.dp).widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight(.96f).imePadding(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.background, border = androidx.compose.foundation.BorderStroke(2.5.dp, LocalSticker.current.line)) {
             Column {
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = ::requestDismiss, enabled = !ui.busy) { Icon(Icons.Rounded.Close, "편집 취소") }
@@ -211,21 +219,21 @@ private fun RecordEditor(record: WorkRecord?, ui: UiState, viewModel: PiyakViewM
                                 Text("${index + 1}. ${if (draft.wage == "0") "휴식 구간" else "근무 구간"}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                                 if (drafts.size > 1) IconButton(onClick = { drafts = drafts.filterIndexed { position, _ -> position != index }; changed = true }, enabled = !ui.busy) { Icon(Icons.Rounded.DeleteOutline, "${index + 1}번째 구간 삭제") }
                             }
-                            OutlinedButton(onClick = { pickDateTime(context, draft.start) { update(index, draft.copy(start = it)) } }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
+                            SoftButton(onClick = { pickDateTime(context, draft.start) { update(index, draft.copy(start = it)) } }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
                                 Column(Modifier.fillMaxWidth()) { Text("시작", style = MaterialTheme.typography.bodySmall); Text(displayTime(draft.start)) }
                             }
-                            OutlinedButton(onClick = { pickDateTime(context, draft.end) { update(index, draft.copy(end = it)) } }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
+                            SoftButton(onClick = { pickDateTime(context, draft.end) { update(index, draft.copy(end = it)) } }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
                                 Column(Modifier.fillMaxWidth()) { Text("종료", style = MaterialTheme.typography.bodySmall); Text(displayTime(draft.end)) }
                             }
                             OutlinedTextField(value = draft.wage, onValueChange = { update(index, draft.copy(wage = it.filter(Char::isDigit).take(8))) }, enabled = !ui.busy, label = { Text("${index + 1}번째 구간 시급") }, suffix = { Text("원") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), supportingText = { Text("0원은 휴식 · 최대 1,000,000원") }, isError = draft.wage.toIntOrNull()?.let { it !in 0..1_000_000 } ?: true)
                         }
                     }
-                    OutlinedButton(onClick = { val previous = drafts.last().end; drafts = drafts + SegmentDraft(previous, maxOf(previous, ui.now), "0"); changed = true }, enabled = !ui.busy && drafts.size < 100, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("근무·휴식 구간 추가") }
+                    SoftButton(onClick = { val previous = drafts.last().end; drafts = drafts + SegmentDraft(previous, maxOf(previous, ui.now), "0"); changed = true }, enabled = !ui.busy && drafts.size < 100, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("근무·휴식 구간 추가") }
                     InfoText("구간은 겹칠 수 없고 한 기록은 최대 7일이에요. 시간은 이 기기의 시간대를 사용해요. 시작과 종료가 같으면 저장할 수 없어요.")
                     ErrorText(error ?: ui.error)
                 }
-                Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
-                    Button(onClick = { error = validateDrafts(drafts, System.currentTimeMillis()); if (error == null) confirm = true }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().padding(18.dp).heightIn(min = 52.dp)) { Text(if (ui.busy) "저장 중" else "기록 저장") }
+                SheetBar {
+                    GameButton(onClick = { error = validateDrafts(drafts, System.currentTimeMillis()); if (error == null) confirm = true }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().padding(18.dp).heightIn(min = 52.dp)) { Text(if (ui.busy) "저장 중" else "기록 저장") }
                 }
             }
         }
@@ -233,7 +241,7 @@ private fun RecordEditor(record: WorkRecord?, ui: UiState, viewModel: PiyakViewM
     if (confirm) DensityAwareAlertDialog(
         onDismissRequest = { if (!ui.busy) confirm = false }, title = { Text("근무 기록을 저장할까요?") },
         text = { Text("근무 시간과 예상 수익에 반영돼요. 이미 받은 포인트와 레벨은 그대로 유지돼요.") },
-        confirmButton = { Button(onClick = {
+        confirmButton = { GameButton(small = true, onClick = {
             error = validateDrafts(drafts, System.currentTimeMillis())
             if (error == null) {
                 submittedAt = ui.actionRevision

@@ -2,6 +2,7 @@ package com.minseo.piyakbank.scene
 
 import android.content.res.AssetManager
 import android.opengl.Matrix
+import com.minseo.piyakbank.core.RoomLayout
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -14,6 +15,10 @@ internal class SceneAssets private constructor(
     val rigs: List<Rig>,
     private val base: List<Instance>,
     private val rooms: Map<String, List<Instance>>,
+    /** 침실 and 다락방: the same nine themes on their own walls, with what is built in. */
+    private val shells: Map<String, Map<String, List<Instance>>>,
+    /** Where the exported furniture, floor prop and wall decoration stand (the classic layout). */
+    private val anchors: Map<String, FloatArray>,
     private val items: Map<String, Delta>,
     private val previews: Map<String, Preview>,
     private val effects: Map<String, List<Instance>>,
@@ -24,15 +29,23 @@ internal class SceneAssets private constructor(
     data class Delta(val add: List<Instance>, val remove: Set<String>)
     data class Preview(val instances: List<Instance>, val camera: FloatArray, val target: FloatArray, val scale: Float)
     data class Mesh(val vertices: FloatArray, val indices: ShortArray)
-    data class Batch(val rig: String, val vertices: FloatBuffer, val indices: ShortBuffer, val count: Int, val center: FloatArray)
-    data class Composition(val batches: List<Batch>, val rigs: List<Rig>, val preview: Preview?)
+    /**
+     * `stride` floats a vertex: position, normal, colour, and a picture's coordinates when
+     * `texture` names one. `emission` (linear light) and `flat` are the outdoor places' own.
+     */
+    data class Batch(val rig: String, val vertices: FloatBuffer, val indices: ShortBuffer, val count: Int, val center: FloatArray,
+                     val stride: Int = STRIDE, val texture: String? = null, val emission: FloatArray? = null, val flat: Boolean = false)
+    data class Composition(val batches: List<Batch>, val rigs: List<Rig>, val preview: Preview?, val place: PlaceAssets.Scenery? = null)
 
-    fun compose(equipped: Map<String, String>, previewId: String?): Composition {
+    fun compose(equipped: Map<String, String>, previewId: String?, room: String = "room",
+                layout: RoomLayout = RoomLayout.standard): Composition {
         val preview = previewId?.let(previews::get)
         val selected = if (preview != null) preview.instances else {
-            val deltas = equipped.filter { (slot, id) -> id.substringBefore('.') == slot }.values.mapNotNull(items::get)
-            val removed = deltas.flatMap { it.remove }.toSet()
-            (rooms[equipped["bg"]] ?: rooms.getValue("bg.cozy_cream")) + base.filterNot { it.key in removed } + deltas.flatMap { it.add }
+            val worn = equipped.filter { (slot, id) -> id.substringBefore('.') == slot && items.containsKey(id) }
+            val removed = worn.values.flatMap { items.getValue(it).remove }.toSet()
+            val walls = shells[room] ?: rooms
+            (walls[equipped["bg"]] ?: walls.getValue("bg.cozy_cream")) + base.filterNot { it.key in removed } +
+                worn.flatMap { (slot, id) -> items.getValue(id).add.map { it.placed(slot, layout) } }
         }
         val groups = linkedMapOf<String, MutableList<Instance>>()
         selected.forEach { instance ->
@@ -43,6 +56,36 @@ internal class SceneAssets private constructor(
         if (preview == null) effects.forEach { (name, instances) -> groups["effect:$name"] = instances.toMutableList() }
         val batches = groups.flatMap { (rig, instances) -> bake(rig, instances) } + if (preview == null) listOf(shadow()) else emptyList()
         return Composition(batches, rigs, preview)
+    }
+
+    /** The chick alone, with what it wears and holds: what an outdoor place adds to its own world. */
+    fun character(equipped: Map<String, String>): List<Batch> {
+        val worn = equipped.filter { (slot, id) -> id.substringBefore('.') == slot && items.containsKey(id) }.values.map(items::getValue)
+        val removed = worn.flatMap { it.remove }.toSet()
+        val groups = linkedMapOf<String, MutableList<Instance>>()
+        (base.filterNot { it.key in removed } + worn.flatMap { it.add }.filter { it.rig.isNotEmpty() })
+            .forEach { groups.getOrPut(it.rig) { mutableListOf() }.add(it) }
+        effects.forEach { (name, instances) -> groups["effect:$name"] = instances.toMutableList() }
+        return groups.flatMap { (rig, instances) -> bake(rig, instances) } + shadow()
+    }
+
+    /** Moves a room piece from where it was exported to where this layout puts it. */
+    private fun Instance.placed(slot: String, layout: RoomLayout): Instance {
+        val shift = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+        when (slot) {
+            "bigFurniture" -> anchors.getValue("furniture").let { Matrix.translateM(shift, 0, layout.furniture.x.toFloat() - it[0], 0f, layout.furniture.z.toFloat() - it[2]) }
+            "floorProp" -> anchors.getValue("prop").let { Matrix.translateM(shift, 0, layout.prop.x.toFloat() - it[0], 0f, layout.prop.z.toFloat() - it[2]) }
+            "wallDeco" -> anchors.getValue("wall").let {
+                // Turned about its own centre to face into the room, then hung at the layout's spot.
+                Matrix.translateM(shift, 0, layout.wall.x.toFloat(), layout.wall.y.toFloat(), layout.wall.z.toFloat())
+                Matrix.rotateM(shift, 0, Math.toDegrees(layout.wall.yaw).toFloat(), 0f, 1f, 0f)
+                Matrix.translateM(shift, 0, -it[0], -it[1], -it[2])
+            }
+            else -> return this
+        }
+        val moved = FloatArray(16)
+        Matrix.multiplyMM(moved, 0, shift, 0, matrix, 0)
+        return copy(matrix = moved)
     }
 
     private fun shadow(): Batch {
@@ -134,12 +177,18 @@ internal class SceneAssets private constructor(
                 Delta(instances(item.getJSONArray("add")), (0 until removed.length()).map { removed.getString(it) }.toSet())
             }
             check(items.size == 81 && rooms.size == 9)
+            val shells = json.getJSONObject("shells").mapObjects { _, value ->
+                (value as JSONObject).getJSONObject("instances").mapObjects { _, list -> instances(list as JSONArray) }.also { check(it.keys == rooms.keys) }
+            }
+            check(shells.keys == setOf("bedroom", "attic"))
+            val anchors = json.getJSONObject("anchors").mapObjects { _, value -> (value as JSONArray).floats(3) }
+            check(anchors.keys == setOf("furniture", "prop", "wall"))
             val previews = json.getJSONObject("previews").mapObjects { _, value ->
                 val item = value as JSONObject
                 Preview(instances(item.getJSONArray("instances")), item.getJSONArray("camera").floats(3), item.getJSONArray("target").floats(3), item.getDouble("scale").toFloat().also { check(it.isFinite() && it > 0) })
             }
             val effects = json.getJSONObject("effects").mapObjects { _, value -> instances(value as JSONArray) }
-            return SceneAssets(rigs, instances(json.getJSONArray("base")), rooms, items, previews, effects, meshes).also { cached = it }
+            return SceneAssets(rigs, instances(json.getJSONArray("base")), rooms, shells, anchors, items, previews, effects, meshes).also { cached = it }
         }
         private fun JSONArray.floats(count: Int): FloatArray {
             check(length() == count)

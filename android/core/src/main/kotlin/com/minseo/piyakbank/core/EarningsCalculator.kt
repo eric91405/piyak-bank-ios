@@ -9,6 +9,24 @@ import java.time.ZoneId
 object EarningsCalculator {
     const val maximumWage = 1_000_000
     const val maximumSessionMillis = 7 * 24 * 60 * 60 * 1_000L
+
+    /**
+     * Korea's minimum hourly wage by the year it applies, as published by the Ministry of
+     * Employment and Labor. Add the next year once it is announced (usually in August).
+     */
+    val minimumWages: Map<Int, Int> = sortedMapOf(2025 to 10_030, 2026 to 10_320, 2027 to 10_700)
+
+    /**
+     * The hourly wage used until the user sets their own: that year's minimum wage. The year
+     * is the one in Korea, where the minimum wage applies. Years past the table use its last
+     * year, years before it the first.
+     */
+    fun defaultWage(atMillis: Long): Int {
+        val year = Instant.ofEpochMilli(atMillis).atZone(ZoneId.of("Asia/Seoul")).year
+        val years = minimumWages.keys.sorted()
+        val applicable = years.lastOrNull { it <= year } ?: years.first()
+        return minimumWages.getValue(applicable)
+    }
     private val hourlyDivisor = BigInteger.valueOf(3_600_000)
     data class DayAmount(val day: LocalDate, val amount: Long)
 

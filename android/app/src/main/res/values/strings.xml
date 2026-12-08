@@ -1,6 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">삐약뱅크</string>
-    <string name="widget_description">오늘의 예상 수익과 꾸미기 포인트</string>
+    <string name="widget_description">오늘의 예상 수익과 꾸미기 포인트를 보고, 바로 근무를 시작하거나 쉬어요</string>
+    <string name="tile_label">삐약이와 근무</string>
     <string name="widget_initial_status">오늘의 예상 수익</string>
     <string name="widget_initial_amount">0원</string>
     <string name="widget_initial_points">0 P</string>

@@ -1,8 +1,51 @@
 # Android 검증 결과 기록
 
-기준일: **2026-09-25**. [PR #5](https://github.com/eric91405/piyak-bank-ios/pull/5)의 최소 OS·화면·접근성·CSV·알림·3D 보완 결과다. **서로 다른 Android 자동 테스트 134개가 통과**했다. 수동 검증 범위와 환경 차단, 물리 기기·Play 배포 단계는 아래에 별도로 기록한다. 모든 기기에서 결함이 없음을 보장하는 수치가 아니다.
+가장 최근 실행은 **2026-12-08** `android-catchup` 브랜치의 로컬 검증이며 바로 아래 절에 따로 적었다. 그 밖의 절은 기준일 **2026-09-25**의 기록으로, [PR #5](https://github.com/eric91405/piyak-bank-ios/pull/5)의 최소 OS·화면·접근성·CSV·알림·3D 보완 결과다. 그때 **서로 다른 Android 자동 테스트 134개가 통과**했다. 수동 검증 범위와 환경 차단, 물리 기기·Play 배포 단계는 아래에 별도로 기록한다. 모든 기기에서 결함이 없음을 보장하는 수치가 아니다.
 
-## 실행 결과
+## 2026-12-08 iOS 1.1·1.2 따라잡기 (브랜치 `android-catchup`)
+
+iOS 1.1·1.2에 맞춰 카탈로그·장면·장소·기능을 옮긴 작업이다. **아래 표가 이 작업에서 실제로 실행한 전부**이고, 서로 다른 자동 테스트는 **263개(JVM 202 + 휴대폰 61)**다. API 26에서 다시 실행한 같은 테스트 60개는 더하지 않는다. Wear 기기 테스트는 실행하지 않아 세지 않았다. 2026-09-25 결과는 이전 코드·에셋에 대한 것이므로 이 변경의 통과로 세지 않고, 두 날짜의 수를 합산하지 않는다. 브랜치는 푸시하지 않았으므로 원격 CI 결과는 없다.
+
+표의 검사는 모두 코드 커밋 `459f3a2`와 같은 소스로 실행했다. 환경: MacBook Air M4, JDK 21(Temurin), Gradle worker 1개·nice 15. 기기 테스트는 합성 데이터용 QA 에뮬레이터 두 대, `Piyak_API36_16K_QA`(API 36, ARM64, 16 KB 페이지, 1080×2400, 3버튼 내비게이션, 글꼴 1.0)와 `Piyak_Min26_QA`(API 26, ARM64, 1080×1920)를 한 번에 한 대씩 켜고 격리 `.uitest` 패키지만 사용했다. 빌드와 에뮬레이터는 겹치지 않게 실행했다.
+
+| 검사 | 결과 | 환경·증거 |
+| --- | --- | --- |
+| 카탈로그 | **97종 일치 통과** | `python3 core/verify_catalog.py`. 방·의상 81종 + 바깥 장소 전용 소품 16종 |
+| 방 장면 메시 | **81종, 방 3곳의 벽지 9종, 메시 496개, 삼각형 318,736개 통과** | `python3 scripts/check_scene_assets.py`. 원본 치수·지문·방 배치·효과 검사 포함 |
+| 바깥 장소 메시 | **장소 4곳·소품 16종·작물 6종×4단계·간식 10종, 메시 558개, 삼각형 580,404개 통과** | `python3 scripts/check_place_assets.py` |
+| 코어 / 앱 / Wear JVM | **129 + 61 + 12 = 202개 통과**, 실패·오류·skip 0 | `:core:test :app:testDebugUnitTest :wear:testDebugUnitTest`, 각 모듈 `build/test-results/` XML |
+| Release Lint | **양쪽 오류 0개** | `:app:lintRelease :wear:lintRelease`. 휴대폰 Warning 27·Hint 1, Wear Warning 15·Hint 1. 경고 0개를 의미하지 않음 |
+| Debug / R8 Release | **휴대폰·Wear Debug APK와 unsigned AAB 생성 성공** | `:app:assembleDebug :wear:assembleDebug :app:bundleRelease :wear:bundleRelease`. 업로드 서명 없음 |
+| 기기 테스트 APK | **컴파일 성공** | `-PpiyakUiTest=true :app:assembleUiTest :app:assembleUiTestAndroidTest :wear:assembleDebugAndroidTest`. Wear 테스트 APK는 실행하지 않음 |
+| 네이티브 16 KB 정렬 | **검사 통과** | `scripts/check_native_alignment.py`로 양쪽 Debug APK·Release AAB의 4 ABI 확인 |
+| 휴대폰 API 36 기기 테스트 | **61개 통과**, 실패·skip 0, 127.6초 | 코드 커밋 `459f3a2`의 `.uitest` APK를 설치하고 `am instrument -w -r`의 원시 출력을 `scripts/verify_instrumentation.py`로 검사. 필수 묶음 11개가 모두 실행됨: 저장소 8·알림 예외 9·CSV 9·설정 2·앱 밖 근무 버튼 3·GLES 2·화면/접근성 12·사용 흐름 5·장소 7·급여 예상/퀘스트/축하 4 |
+| 최소 휴대폰 API 26 기기 테스트 | **60개 통과**, 실패·skip 0, 108.8초 | 같은 APK를 `Piyak_Min26_QA`에 설치해 같은 방법으로 검사. API 34 이상에서만 도는 ATF 한 개는 SDK 조건으로 대상에서 빠지며 skip으로 보고되지 않는다. 로컬 ARM64 실행이며 CI의 x86 KVM 실행을 대신하지 않는다 |
+| production GLES | **81종 + 방 9조합 + 의상 9조합 findings 0**, 방 3곳의 배치와 바깥 장소 4곳 20프레임 findings 0 | 위 기기 테스트 중 `SceneRenderingTest` 2개. API 36과 API 26 양쪽에서 통과. `Android Emulator OpenGL ES Translator (Apple M4)`, EGL 컨텍스트 복구 후 픽셀 동일. 장소 4곳과 침실·다락방 그림은 API 36에서, 바깥 장소 4곳 그림은 API 26에서도 눈으로 확인했다. 카탈로그 시트 전체는 다시 검토하지 않음 |
+| 앱 밖 근무 버튼 | **3개 통과**(위 기기 테스트에 포함, API 36·26 양쪽) | `WorkOutsideFlowsTest`: 런처와 같은 방식으로 inflate한 위젯의 버튼으로 근무 시작, 실제 알림의 쉬기·다시 일하기·마치기 버튼, 이전 상태에 그려 둔 버튼의 거절, `cmd statusbar`로 추가하고 누른 빠른 설정 타일 |
+
+### API 26 실행에서 찾아 고친 것
+
+- 문서 커밋 `c08910e` 시점의 APK를 `Piyak_Min26_QA`에서 처음 실행했을 때 **59개 중 56개만 통과**했다. `PlaceFlowsTest` 세 개(장소 열기 뒤 다시 고르기, 간식 구매 뒤 자판기, 씨앗 심기 뒤 텃밭)가 두 번째 시트를 열지 못했다.
+- 원인은 최소 OS가 아니라 화면 높이였다. 1080×1920 화면에서는 근무 버튼 위로 올린 안내 배너가 방 패널의 「지낼 곳」「갈 곳」 버튼이 놓이는 자리에 떠서, 저장 직후의 누름을 배너가 가로챘다. 화면이 긴 API 36 에뮬레이터에서는 겹치지 않아 드러나지 않았다.
+- `459f3a2`에서 홈의 스크롤 영역이 배너가 떠 있는 동안 배너 위에서 끝나게 했다. 배너는 어떤 버튼도 덮지 않고, 가려질 뻔한 버튼은 스크롤해 누를 수 있다. 근무 버튼 위로 배너를 올리는 기존 방식은 그대로다.
+- 회귀 테스트 `feedbackAfterPlantingLeavesTheRoomButtonsFreeInAShortWindow`는 411×600dp 창을 강제하고 배너가 떠 있는 동안 두 버튼을 실제로 누른다. 수정 전 앱 APK에서는 API 36에서도 “배너가 터치 대상을 덮는다”는 단언으로 실패하는 것을 확인한 뒤, 수정한 APK로 두 기기 전체를 다시 실행했다.
+
+### 이 작업에서 실행하지 않은 것
+
+- **원격 CI.** 브랜치를 푸시하지 않았다. API 26은 위의 로컬 ARM64 에뮬레이터에서만 실행했고, CI의 API 26 x86 KVM 실행 결과는 없다. 병합 전에 확인해야 한다.
+- **Wear OS 기기 테스트**와 Wear 화면 확인. 시계 앱은 여전히 기본 방만 표시한다.
+- **R8 Release 설치본의 수동 QA**, TalkBack·스위치 접근, OS 분할 화면, 최대 글꼴/표시 크기의 실제 OS 설정, 재부팅 복구.
+- **실제 런처에 놓은 위젯**과 잠긴 화면에서의 알림·타일(API 31 미만의 잠긴 상태 마치기 거절 포함). 위젯은 런처가 쓰는 `RemoteViews`를 그대로 inflate해 그림으로 확인했고, 잠금 해제 요구(`setAuthenticationRequired`, `unlockAndRun`)는 잠금이 없는 QA 에뮬레이터라 실행 경로를 확인하지 못했다.
+- 물리 기기·물리 GPU·휴대폰–시계 연결·Play 설치.
+
+### 눈으로 확인한 화면 (따로 적지 않으면 API 36 에뮬레이터 캡처)
+
+- 스티커 UI의 홈·골목·텃밭·온보딩, 근무 기록의 급여 카드와 급여 계산 시트, 도감 네 탭, 홈의 퀘스트 카드·칩·월급날 스티커, 새 배지·새 아이템 축하 카드를 라이트·다크에서 확인했다. 글꼴 2배에서는 퀘스트 카드·도감·기록·축하 카드를 확인했다. Compose의 글꼴 배율 강제는 대화상자 창 안에는 적용되지 않아 대화상자의 큰 글꼴은 이 방법으로 확인하지 못했다.
+- 위젯: 근무 전·근무 중·쉬는 중·처음 설정 전을 180×130dp(최소)와 260×170dp, 글꼴 1·1.5·2배로 그렸다. 버튼은 모든 경우에 온전히 보인다. 최소 크기에서는 포인트·갱신 시각 줄이 숨고 상태 문구가 줄임표로 잘리며, 글꼴 1.5배의 260×170dp에서는 포인트 줄이 반쯤 가려진다.
+- 근무 중 알림(“삐약이와 근무 중 · 1:23:03”, “시급 12,000원 · 휴식 제외 근무 시간”)과 쉬는 중 알림, 빠른 설정 타일(“삐약이와 근무 / 쉬는 중”)을 시스템 화면에서 확인했다. 알림을 펼친 모습과 잠금화면의 가려진 알림은 캡처하지 못했고, 버튼 구성과 금액 제외는 기기 테스트의 단언으로만 확인했다.
+- API 26 에뮬레이터(1080×1920)에서 씨앗을 심은 직후의 홈을 수정 전·후로 캡처했다. 수정 전에는 배너가 「지낼 곳」「갈 곳」 버튼을 덮었고, 수정 후에는 버튼이 배너 위에 보이며 눌러서 「어디로 갈까?」 시트가 열렸다. 그 밖의 새 화면은 API 26에서 눈으로 확인하지 않았다.
+
+## 2026-09-25 실행 결과
 
 | 검사 | 결과 | 환경·증거 |
 | --- | --- | --- |
@@ -63,10 +106,11 @@ Wear API 30의 실제 기기 테스트 5개와 API 35 작은 원형 R8 화면의
 
 | 항목 | 다음 실행 |
 | --- | --- |
+| `android-catchup`의 CI·Wear | 푸시한 뒤 CI의 API 26 x86 실행 결과 확인, Wear API 30 기기 테스트, R8 설치본 수동 QA·TalkBack을 새 화면에서 다시 실행 |
 | 물리 휴대폰–Wear OS | 최초 연결·시작/휴식/재개/종료·오프라인·재연결·노드 변경·초기화·양쪽 재부팅 |
 | 물리 태블릿·보조 입력 장치 | 실제 화면/다중 창과 스위치 조작, TalkBack 오류 낭독·한국어 음성 확인 |
 | 제조사·물리 GPU·장시간 전력 | 서로 다른 GPU, 배터리·발열·절전·프로세스 복구, 물리 16 KB 기기 |
-| 실제 알림·위젯 | 권한·채널·방해 금지·절전·날짜·시간대·재부팅·예약 취소와 화면 갱신 |
+| 실제 알림·위젯·빠른 설정 | 권한·채널·방해 금지·절전·날짜·시간대·재부팅·예약 취소와 화면 갱신, 실제 런처의 위젯 버튼, 잠긴 화면의 진행 알림·타일과 잠금 해제 요구 |
 | 배포 서명과 Play 설치 | 소유자 업로드 키, 양쪽 최종 app signing 인증서, 내부 테스트 설치·업데이트·연동 |
 | Play Console 제출 | 계정별 조건, 데이터 보안·등급·지원 정보·스크린샷, 사전 출시 보고서와 실제 피드백 |
 
@@ -82,14 +126,17 @@ nice -n 15 ./gradlew --no-daemon --max-workers=1 :app:lintRelease :wear:lintRele
 nice -n 15 ./gradlew --no-daemon --max-workers=1 -PpiyakUiTest=true :app:assembleUiTest :app:assembleUiTestAndroidTest
 python3 core/verify_catalog.py
 python3 scripts/check_scene_assets.py
+python3 scripts/check_place_assets.py
 python3 scripts/check_native_alignment.py app/build/outputs/bundle/release/app-release.aab wear/build/outputs/bundle/release/wear-release.aab
 # 빌드 완료 후 합성 QA 기기를 켠 다음 실행
 bash scripts/run_phone_instrumentation_ci.sh
 ```
 
-로컬 최종 unsigned AAB: 휴대폰 **9,785,514바이트**, Wear **8,306,160바이트**. 기기별 Play 다운로드 크기가 아니다. 로컬 환경의 파일 식별값이며 CI 재빌드의 바이트 동일성을 의미하지 않는다.
+2026-12-08 `android-catchup`의 로컬 unsigned AAB: 휴대폰 **17,399,520바이트**, Wear **8,651,510바이트**. 기기별 Play 다운로드 크기가 아니다. 로컬 환경의 파일 식별값이며 CI 재빌드의 바이트 동일성을 의미하지 않는다. 휴대폰 번들에는 이 작업에서 장소 메시·그림과 글꼴이 더해졌다.
 
-| AAB | SHA-256 |
+| AAB (2026-12-08) | SHA-256 |
 | --- | --- |
-| 휴대폰 | `2343c72f8ecb94059511252ade1724ea38e116e80652b829235c345a173d32e9` |
-| Wear | `82391d78f0b6343c2ac24f69e7b7e3a06e8f0ab0771c0b74cdc67a724f991833` |
+| 휴대폰 | `7c7eacaa471ed28dadfc401658e3b121817fc81dfb09e409b43e39b0f39d388d` |
+| Wear | `8141669e9b26ade8e07167c4fe82d4b6749771530ee036e33426556e3e436544` |
+
+2026-09-25의 로컬 unsigned AAB는 휴대폰 9,785,514바이트(`2343c72f8ecb94059511252ade1724ea38e116e80652b829235c345a173d32e9`), Wear 8,306,160바이트(`82391d78f0b6343c2ac24f69e7b7e3a06e8f0ab0771c0b74cdc67a724f991833`)였다.

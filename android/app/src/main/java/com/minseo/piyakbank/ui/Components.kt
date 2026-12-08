@@ -13,10 +13,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -69,8 +71,9 @@ internal fun GameCard(
     color: Color = MaterialTheme.colorScheme.surface,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(modifier = modifier.fillMaxWidth(), color = color, shape = RoundedCornerShape(26.dp), tonalElevation = 1.dp) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    // The hard shadow falls outside the card's bounds; lists leave it room with their spacing.
+    Column(modifier.fillMaxWidth().sticker(color, radius = 22.dp, depth = 4.dp).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OnSticker(color) { content() }
     }
 }
 
@@ -94,13 +97,20 @@ internal fun ScreenHeading(title: String, subtitle: String? = null, trailing: (@
     }
 }
 
+/** The point balance: a yellow sticker put on a little crooked, with a white coin. */
 @Composable
 internal fun PointBadge(balance: Long) {
-    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(50), modifier = Modifier.semantics { contentDescription = "보유 포인트 ${balance.commas()}" }) {
-        Row(Modifier.padding(horizontal = 13.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Stars, null, Modifier.size(19.dp))
-            Text(balance.points(), style = MaterialTheme.typography.labelLarge)
+    val line = LocalSticker.current.line
+    Row(
+        Modifier.graphicsLayer { rotationZ = 3f }.sticker(Sunflower, radius = 16.dp, depth = 3.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "보유 포인트 ${balance.commas()}" }
+            .padding(start = 9.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(23.dp).stickerShape(Color.White, line, 12.dp, 0.dp, 2.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Text("P", style = MaterialTheme.typography.labelMedium, color = WarmInk, modifier = Modifier.clearAndSetSemantics {})
         }
+        Text(balance.commas(), style = MaterialTheme.typography.titleMedium, color = WarmInk, modifier = Modifier.clearAndSetSemantics {})
     }
 }
 
@@ -129,6 +139,7 @@ internal fun DensityAwareDialog(
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
+    HoldCelebrations()
     key(density.density, density.fontScale) {
         Dialog(onDismissRequest = onDismissRequest, properties = properties, content = content)
     }
@@ -144,6 +155,7 @@ internal fun DensityAwareAlertDialog(
     text: (@Composable () -> Unit)? = null,
 ) {
     val density = LocalDensity.current
+    HoldCelebrations()
     key(density.density, density.fontScale) {
         AlertDialog(onDismissRequest = onDismissRequest, confirmButton = confirmButton,
             dismissButton = dismissButton, icon = icon, title = title, text = text)
@@ -182,4 +194,8 @@ internal fun slotIcon(slot: DecorSlot): ImageVector = when (slot) {
     DecorSlot.headband -> Icons.Rounded.AutoAwesome
     DecorSlot.neck -> Icons.Rounded.Favorite
     DecorSlot.bodyFront -> Icons.Rounded.Checkroom
+    DecorSlot.streetProp -> Icons.Rounded.Storefront
+    DecorSlot.farmProp -> Icons.Rounded.Agriculture
+    DecorSlot.roofProp -> Icons.Rounded.Apartment
+    DecorSlot.campProp -> Icons.Rounded.Forest
 }

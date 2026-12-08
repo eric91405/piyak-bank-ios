@@ -84,7 +84,42 @@ object Catalog {
         CatalogItem("neck.bandana", DecorSlot.neck, "반다나", 500, false),
         CatalogItem("neck.bell", DecorSlot.neck, "방울", 450, false),
         CatalogItem("neck.tie", DecorSlot.neck, "넥타이", 650, false),
+        // Each outdoor place's own prop: sold once the place is open, seen only there.
+        CatalogItem("streetProp.mailbox", DecorSlot.streetProp, "우체통", 600, false),
+        CatalogItem("streetProp.flower_cart", DecorSlot.streetProp, "꽃 수레", 900, false),
+        CatalogItem("streetProp.bicycle", DecorSlot.streetProp, "자전거", 1200, false),
+        CatalogItem("streetProp.bungeoppang_stall", DecorSlot.streetProp, "붕어빵 포장마차", 2400, false),
+        CatalogItem("farmProp.beehive", DecorSlot.farmProp, "꿀벌 통", 700, false),
+        CatalogItem("farmProp.pumpkin_cart", DecorSlot.farmProp, "호박 수레", 900, false),
+        CatalogItem("farmProp.water_pump", DecorSlot.farmProp, "펌프 우물", 1200, false),
+        CatalogItem("farmProp.pavilion", DecorSlot.farmProp, "원두막", 2800, false),
+        CatalogItem("roofProp.telescope", DecorSlot.roofProp, "망원경", 900, false),
+        CatalogItem("roofProp.grill", DecorSlot.roofProp, "바비큐 그릴", 1400, false),
+        CatalogItem("roofProp.pool", DecorSlot.roofProp, "튜브 풀장", 2000, false),
+        CatalogItem("roofProp.swing", DecorSlot.roofProp, "흔들 그네", 2600, false),
+        CatalogItem("campProp.firefly_jar", DecorSlot.campProp, "반딧불이 병", 600, false),
+        CatalogItem("campProp.guitar_chair", DecorSlot.campProp, "캠핑 의자와 기타", 1100, false),
+        CatalogItem("campProp.canoe", DecorSlot.campProp, "카누", 1800, false),
+        CatalogItem("campProp.camper", DecorSlot.campProp, "캠핑카", 3500, false),
     )
     private val byId = items.associateBy { it.id }
     fun find(id: String): CatalogItem? = byId[id]
+}
+
+/**
+ * Outdoor places and the two other rooms are opened once with points and kept. They live in
+ * the point ledger only (`place.<id>`), so the catalog and its collection count stay as they are.
+ */
+object PlaceUnlock {
+    const val PREFIX = "place."
+    /** 우리 방 and the street are free, so they are not listed. */
+    val prices: Map<String, Int> = mapOf("bedroom" to 3_500, "attic" to 4_500, "farm" to 3_000, "roof" to 4_000, "camp" to 5_000)
+    val places: List<String> = listOf("room", "bedroom", "attic", "street", "farm", "roof", "camp")
+
+    fun unlocked(ledger: List<PointEntry>): Set<String> = ledger.mapNotNull { entry ->
+        if (entry.kind == PointKind.PURCHASE && entry.relatedId.startsWith(PREFIX)) entry.relatedId.removePrefix(PREFIX) else null
+    }.toSet()
+
+    fun isOpen(place: String, ledger: List<PointEntry>): Boolean =
+        place in places && (prices[place] == null || place in unlocked(ledger))
 }
