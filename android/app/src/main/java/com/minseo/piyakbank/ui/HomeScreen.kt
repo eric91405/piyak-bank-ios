@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.RotateLeft
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.*
@@ -50,6 +51,8 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
     var submittedAt by rememberSaveable { mutableStateOf<Long?>(null) }
     // Above both columns: turning the phone moves the room panel, not what is open over it.
     val visit = rememberSaveable(saver = PlaceVisit.Saver) { PlaceVisit() }
+    var collection by rememberSaveable { mutableStateOf(false) }
+    val stats = rememberWorkStats(ui) ?: return
     val active = data.active
     val running = active?.segments?.lastOrNull()?.hourlyWage?.let { it > 0 } == true
     ActionCompletion(ui, submittedAt) { confirm = null; submittedAt = null }
@@ -70,7 +73,7 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
                         Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Top) {
                             Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                                 Room(ui, animationChanged = { viewModel.updateAnimation(it) }, visit = visit)
-                                GrowthCard(data)
+                                GrowthCard(data, stats, onCollection = { collection = true })
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                                 EarningsCard(ui, todayPay, running)
@@ -80,7 +83,7 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
                     } else {
                         Room(ui, animationChanged = { viewModel.updateAnimation(it) }, visit = visit)
                         EarningsCard(ui, todayPay, running)
-                        GrowthCard(data)
+                        GrowthCard(data, stats, onCollection = { collection = true })
                         ShopLink(onShop)
                     }
                 }
@@ -127,6 +130,7 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
         }
     }
     PlaceVisitHost(visit, ui, viewModel)
+    if (collection) CollectionSheet(ui, onDismiss = { collection = false })
     if (confirm != null) DensityAwareAlertDialog(
         onDismissRequest = { if (!ui.busy) { confirm = null; submittedAt = null } },
         icon = { Icon(if (confirm == "start") Icons.Rounded.WbSunny else Icons.Rounded.Celebration, null) },
@@ -301,7 +305,7 @@ private fun EarningsCard(ui: UiState, amount: Long, working: Boolean) {
 }
 
 @Composable
-private fun GrowthCard(data: AppState) {
+private fun GrowthCard(data: AppState, stats: WorkStats, onCollection: () -> Unit) {
     val earned = data.ledger.filter { it.kind == PointKind.ACCRUAL }.sumOf { it.amount }
     val level = DomainEngine.level(data)
     GameCard(color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -314,6 +318,20 @@ private fun GrowthCard(data: AppState) {
         }
         StickerProgress((earned % 4800).toFloat() / 4800f)
         Text("다음 레벨까지 ${(4800 - earned % 4800).points()} · 아이템을 사도 레벨은 유지돼요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        // The next badge to work for, and the way into the books.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(CollectionBook.nextLine(stats), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
+            CollectionButton("도감", onCollection)
+        }
+    }
+}
+
+/** The small white button that opens 도감과 배지. */
+@Composable
+internal fun CollectionButton(title: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    GameButton(onClick, modifier.semantics { contentDescription = "도감과 배지 열기" }, color = Color.White, small = true) {
+        Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(19.dp)); Spacer(Modifier.width(6.dp))
+        Text(title, modifier = Modifier.clearAndSetSemantics {})
     }
 }
 

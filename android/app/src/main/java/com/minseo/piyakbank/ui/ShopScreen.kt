@@ -32,6 +32,7 @@ internal fun ShopScreen(ui: UiState, viewModel: PiyakViewModel) {
     var category by rememberSaveable { mutableIntStateOf(0) }
     var slot by rememberSaveable { mutableStateOf<String?>(null) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var collection by rememberSaveable { mutableStateOf(false) }
     val categories = listOf("모두", "우리 방", "삐약이", "보유함")
     val owned = remember(data.owned) { data.owned.associateBy { it.catalogId } }
     // Each outdoor place's own prop is sold at that place, not in this shop.
@@ -57,6 +58,7 @@ internal fun ShopScreen(ui: UiState, viewModel: PiyakViewModel) {
                             Text("아이템을 눌러 3D 방에서 미리 입혀 보세요.\n꾸미기 포인트는 근무로만 모아요.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                         }
                     }
+                    CollectionButton("도감과 배지", { collection = true }, Modifier.align(Alignment.End))
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -86,6 +88,7 @@ internal fun ShopScreen(ui: UiState, viewModel: PiyakViewModel) {
     selected?.let { id -> Catalog.items.find { it.id == id }?.let { item ->
         ItemDetail(item, ui, viewModel, onDismiss = { selected = null })
     } }
+    if (collection) CollectionSheet(ui, onDismiss = { collection = false })
 }
 
 /** One item on a shelf: its picture, kind, name and price or whether it is owned. */
