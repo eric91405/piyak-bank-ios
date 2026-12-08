@@ -71,6 +71,10 @@ enum class ErrorCode(val messageKorean: String) {
     ALREADY_OWNED("이미 보유한 아이템이에요."),
     INSUFFICIENT_POINTS("포인트가 부족해요. 근무를 마치면 포인트를 받을 수 있어요."),
     PLACE_LOCKED("이 장소를 먼저 열어야 살 수 있어요. 홈에서 장소를 고르는 곳에서 열 수 있어요."),
+    PLACE_OPEN("이미 열어 둔 장소예요."),
+    PLOT_BUSY("텃밭에 이미 작물이 자라고 있어요. 수확한 뒤에 새로 심을 수 있어요."),
+    NOT_READY("아직 다 자라지 않았어요. 근무 타이머를 켜고 일하면 자라요."),
+    NOTHING_PLANTED("텃밭에 심은 작물이 없어요."),
 }
 class DomainException(val code: ErrorCode) : IllegalStateException(code.messageKorean)
 

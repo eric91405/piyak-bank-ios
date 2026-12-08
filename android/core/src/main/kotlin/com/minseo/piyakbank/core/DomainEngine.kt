@@ -137,6 +137,51 @@ object DomainEngine {
             PointKind.PURCHASE, now.wallMillis, itemId))
     }
 
+    /** Opens a place once. The ledger entry is the only record; items and level stay as they are. */
+    fun unlockPlace(state: AppState, place: String, now: ClockSample): AppState {
+        validate(state); Bounds.clock(now)
+        val price = PlaceUnlock.prices[place] ?: throw DomainException(ErrorCode.NOT_FOUND)
+        requireDomain(place !in PlaceUnlock.unlocked(state.ledger), ErrorCode.PLACE_OPEN)
+        requireDomain(balance(state) >= price, ErrorCode.INSUFFICIENT_POINTS)
+        return state.copy(ledger = state.ledger + PointEntry("place:$place", -price.toLong(),
+            PointKind.PURCHASE, now.wallMillis, PlaceUnlock.PREFIX + place))
+    }
+
+    /** Buys one snack or drink. Nothing is owned afterwards; only the taste book counts it. */
+    fun buySnack(state: AppState, snackId: String, now: ClockSample): AppState {
+        validate(state); Bounds.clock(now)
+        val snack = SnackStall.find(snackId) ?: throw DomainException(ErrorCode.NOT_FOUND)
+        requireDomain(balance(state) >= snack.price, ErrorCode.INSUFFICIENT_POINTS)
+        val number = state.ledger.count { it.relatedId.startsWith(SnackStall.PREFIX) } + 1
+        return state.copy(ledger = state.ledger + PointEntry("snack:$number:${snack.id}", -snack.price.toLong(),
+            PointKind.PURCHASE, now.wallMillis, SnackStall.PREFIX + snack.id))
+    }
+
+    /**
+     * Buys a seed and plants it: only once the farm is open, and one crop at a time. The
+     * entry is dated on the reward clock, the same clock the crop's growth is measured on.
+     */
+    fun plant(state: AppState, cropId: String, now: ClockSample): AppState {
+        val checked = checkpoint(state, now)
+        val crop = Garden.find(cropId) ?: throw DomainException(ErrorCode.NOT_FOUND)
+        requireDomain(PlaceUnlock.isOpen(Garden.PLACE, checked.ledger), ErrorCode.PLACE_LOCKED)
+        requireDomain(Garden.planted(checked.ledger) == null, ErrorCode.PLOT_BUSY)
+        requireDomain(balance(checked) >= crop.price, ErrorCode.INSUFFICIENT_POINTS)
+        val number = checked.ledger.count { it.relatedId.startsWith(Garden.SEED_PREFIX) } + 1
+        return checked.copy(ledger = checked.ledger + PointEntry("seed:$number:${crop.id}", -crop.price.toLong(),
+            PointKind.PURCHASE, checked.rewardClock!!.dateMillis, Garden.SEED_PREFIX + crop.id))
+    }
+
+    /** Picks the grown crop. No points are made; only the harvest book counts it. */
+    fun harvest(state: AppState, now: ClockSample): AppState {
+        val checked = checkpoint(state, now)
+        val planting = Garden.planting(checked) ?: throw DomainException(ErrorCode.NOTHING_PLANTED)
+        requireDomain(planting.isReady, ErrorCode.NOT_READY)
+        val number = checked.ledger.count { it.relatedId.startsWith(Garden.HARVEST_PREFIX) } + 1
+        return checked.copy(ledger = checked.ledger + PointEntry("harvest:$number:${planting.crop.id}", 0,
+            PointKind.PURCHASE, checked.rewardClock!!.dateMillis, Garden.HARVEST_PREFIX + planting.crop.id))
+    }
+
     fun equip(state: AppState, itemId: String): AppState {
         validate(state)
         val item = Catalog.find(itemId) ?: throw DomainException(ErrorCode.NOT_FOUND)
@@ -188,16 +233,36 @@ object DomainEngine {
         requireDomain(state.ledger.map { it.id }.toSet().size == state.ledger.size)
         val receiptIds = state.receipts.map { it.sessionId }.toSet()
         val ownedIds = state.owned.map { it.catalogId }.toSet()
+        // The plot holds one crop: seeds and harvests alternate in ledger order.
+        var plot: String? = null
         state.ledger.forEach { entry ->
             requireDomain(Bounds.id(entry.id) && Bounds.date(entry.createdMillis))
+            val related = entry.relatedId
             when (entry.kind) {
                 PointKind.ACCRUAL -> requireDomain(entry.amount in 1..RewardPolicy.dailyPointLimit &&
-                    entry.relatedId in receiptIds)
-                PointKind.PURCHASE -> requireDomain(entry.amount in -1_000_000L..-1L &&
-                    entry.relatedId in ownedIds && Catalog.find(entry.relatedId)?.defaultOwned == false)
+                    related in receiptIds)
+                PointKind.PURCHASE -> when {
+                    related.startsWith(PlaceUnlock.PREFIX) -> requireDomain(entry.amount in spent &&
+                        related.removePrefix(PlaceUnlock.PREFIX) in PlaceUnlock.prices)
+                    // A snack later taken off the menu keeps its place in the taste book.
+                    related.startsWith(SnackStall.PREFIX) -> requireDomain(entry.amount in spent &&
+                        Bounds.id(related.removePrefix(SnackStall.PREFIX)))
+                    related.startsWith(Garden.SEED_PREFIX) -> {
+                        val crop = related.removePrefix(Garden.SEED_PREFIX)
+                        requireDomain(entry.amount in spent && plot == null && Garden.find(crop) != null)
+                        plot = crop
+                    }
+                    related.startsWith(Garden.HARVEST_PREFIX) -> {
+                        requireDomain(entry.amount == 0L && plot == related.removePrefix(Garden.HARVEST_PREFIX))
+                        plot = null
+                    }
+                    else -> requireDomain(entry.amount in spent && related in ownedIds &&
+                        Catalog.find(related)?.defaultOwned == false)
+                }
             }
         }
-        val purchases = state.ledger.filter { it.kind == PointKind.PURCHASE }
+        // Items and places are bought once; snacks, seeds and harvests repeat.
+        val purchases = state.ledger.filter { it.kind == PointKind.PURCHASE && !repeats(it.relatedId) }
         requireDomain(purchases.map { it.relatedId }.toSet().size == purchases.size)
         val purchasedIds = purchases.map { it.relatedId }.toSet()
         requireDomain(state.owned.filter { Catalog.find(it.catalogId)?.defaultOwned == false }
@@ -206,6 +271,11 @@ object DomainEngine {
         requireDomain(credited == RewardPolicy.total(state.receipts.flatMap { it.intervals }))
         requireDomain(balance(state) >= 0)
     }
+
+    private val spent = -1_000_000L..-1L
+
+    private fun repeats(relatedId: String): Boolean = relatedId.startsWith(SnackStall.PREFIX) ||
+        relatedId.startsWith(Garden.SEED_PREFIX) || relatedId.startsWith(Garden.HARVEST_PREFIX)
 
     private fun rewardClock(prior: ClockAnchor?, now: ClockSample): ClockAnchor {
         val measured = prior?.let { elapsed(it, now) }
