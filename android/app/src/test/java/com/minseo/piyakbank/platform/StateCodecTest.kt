@@ -50,7 +50,8 @@ class StateCodecTest {
     }
 
     @Test fun futureEnvelopeAndCoreVersionsAreRejectedWithoutFreshFallback() {
-        rejects { StateCodec.decode(changed { it.put("format", 2) }) }
+        rejects { StateCodec.decode(changed { it.put("format", StateCodec.FORMAT + 1) }) }
+        rejects { StateCodec.decode(changed { it.put("format", 0) }) }
         rejects { StateCodec.decode(changed { it.getJSONObject("core").put("version", 2) }) }
     }
 
@@ -103,6 +104,56 @@ class StateCodecTest {
             getJSONObject("core").getJSONArray("receipts").getJSONObject(0).put("intervals", JSONArray())
         }
         rejects { StateCodec.decode(corrupted.toString()) }
+    }
+
+    @Test fun placesLayoutsPaySettingsAndBadgesRoundTrip() {
+        var data = DomainEngine.finish(DomainEngine.start(fresh().data, 10_000, start, "work"), end)
+        data = DomainEngine.unlockPlace(data, "bedroom", end)
+        data = DomainEngine.buySnack(data, "bungeoppang", end)
+        val settings = UserSettings(12_000, true, place = "bedroom", layouts = "bedroom=center;room=window",
+            pay = PaySettings(allowanceEnabled = false, firstWeekday = 1, payday = 25, periodStart = 16, goal = 1_500_000),
+            seenBadges = listOf("firstShift"), progressNotification = true)
+        val original = PersistentState(data, settings, 3, "bank-instance")
+        assertEquals(original, StateCodec.decode(StateCodec.encode(original)))
+        // Never looked at (null) and looked at with nothing earned (empty) stay different.
+        val unseen = original.copy(settings = settings.copy(seenBadges = null))
+        assertNull(StateCodec.decode(StateCodec.encode(unseen)).settings.seenBadges)
+        assertEquals(emptyList<String>(), StateCodec.decode(StateCodec.encode(original.copy(settings = settings.copy(seenBadges = emptyList())))).settings.seenBadges)
+    }
+
+    @Test fun bankSavedBeforePlacesOpensWithItsRecordsAndTheNewDefaults() {
+        var data = DomainEngine.finish(DomainEngine.start(fresh().data, 10_000, start, "work"), end)
+        data = DomainEngine.purchase(data, "bodyFront.stripe_tee", end)
+        val saved = PersistentState(data, UserSettings(20_000, true, true, 30, false), 17, "bank-instance", listOf("watch-start-1"))
+        // Exactly what version 1.0 wrote: format 1 and its five settings.
+        val old = JSONObject(StateCodec.encode(saved)).apply {
+            put("format", 1)
+            val settings = getJSONObject("settings")
+            listOf("place", "layouts", "pay", "badges", "progress").forEach(settings::remove)
+        }
+        assertEquals(5, old.getJSONObject("settings").length())
+        val reopened = StateCodec.decode(old.toString())
+        assertEquals(saved, reopened)
+        assertEquals(Places.DEFAULT, reopened.settings.place)
+        assertEquals(PaySettings(), reopened.settings.pay)
+        assertNull(reopened.settings.seenBadges)
+        // Saved again it is the current format, and reads back the same.
+        assertEquals(StateCodec.FORMAT, JSONObject(StateCodec.encode(reopened)).getInt("format"))
+        assertEquals(reopened, StateCodec.decode(StateCodec.encode(reopened)))
+    }
+
+    @Test fun currentFormatNeedsEveryNewSettingAndRefusesWrongTypes() {
+        for (key in listOf("place", "layouts", "pay", "badges", "progress")) rejects { StateCodec.decode(changed { it.getJSONObject("settings").remove(key) }) }
+        rejects { StateCodec.decode(changed { it.getJSONObject("settings").put("place", 3) }) }
+        rejects { StateCodec.decode(changed { it.getJSONObject("settings").put("badges", JSONArray().put(1)) }) }
+        rejects { StateCodec.decode(changed { it.getJSONObject("settings").getJSONObject("pay").put("payday", 32) }) }
+        rejects { StateCodec.decode(changed { it.getJSONObject("settings").getJSONObject("pay").put("goal", "0") }) }
+        rejects { StateCodec.encode(fresh().copy(settings = UserSettings(pay = PaySettings(periodStart = 29)))) }
+        rejects { StateCodec.encode(fresh().copy(settings = UserSettings(seenBadges = listOf("firstShift", "firstShift")))) }
+        // A place a later version adds is kept as written; using it falls back to the room.
+        val later = StateCodec.decode(changed { it.getJSONObject("settings").put("place", "beach") })
+        assertEquals("beach", later.settings.place)
+        assertEquals(Places.DEFAULT, Places.stored(later.settings.place, later.data.ledger).id)
     }
 
     @Test fun immutableReceiptsRemainAfterEditedRecordIsDeletedAndReloaded() {

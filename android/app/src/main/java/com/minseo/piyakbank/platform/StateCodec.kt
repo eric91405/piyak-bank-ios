@@ -13,9 +13,25 @@ data class UserSettings(
     val notificationsEnabled: Boolean = false,
     val reminderMinutes: Int = 60,
     val animationEnabled: Boolean = true,
+    /** Where the chick spends the home screen. A place that is not open reads as the room. */
+    val place: String = Places.DEFAULT,
+    /** Every room's chosen furniture layout in one value: `bedroom=center;room=window`. */
+    val layouts: String = "",
+    val pay: PaySettings = PaySettings(),
+    /** Work badges already celebrated; null until they are first looked at. */
+    val seenBadges: List<String>? = null,
+    /** Keeps the running shift in the notification shade. */
+    val progressNotification: Boolean = false,
 ) {
     fun validate() {
         require(wage in 1..1_000_000 && reminderMinutes in listOf(15, 30, 60, 120)) { "설정을 읽지 못했어요." }
+        // A place or layout this version does not know falls back when it is used; only
+        // shapes that no version writes are refused.
+        fun plain(value: String, limit: Int) = value.length <= limit && value.none { it.isISOControl() }
+        require(plain(place, 40) && place.isNotBlank() && plain(layouts, 200) && pay.isValid) { "설정을 읽지 못했어요." }
+        seenBadges?.let { seen ->
+            require(seen.size <= 100 && seen.toSet().size == seen.size && seen.all { it.isNotBlank() && plain(it, 60) }) { "설정을 읽지 못했어요." }
+        }
     }
 }
 
@@ -29,6 +45,8 @@ data class PersistentState(
 
 /** Explicit, versioned, strict codec. Unknown/corrupt data never becomes an empty bank. */
 object StateCodec {
+    /** 2 added the place, room layouts, pay settings, seen badges and the progress notification. */
+    const val FORMAT = 2
     private fun obj(vararg pairs: Pair<String, Any?>) = JSONObject().apply {
         pairs.forEach { (key, value) -> put(key, value ?: JSONObject.NULL) }
     }
@@ -87,14 +105,20 @@ object StateCodec {
             "owned" to array(s.owned) { obj("id" to it.catalogId, "created" to it.acquiredMillis, "equipped" to it.equipped) },
             "clock" to s.rewardClock?.let(::anchor),
         )
-        val settings = state.settings.let { obj("wage" to it.wage, "onboarded" to it.onboarded, "notifications" to it.notificationsEnabled, "minutes" to it.reminderMinutes, "animation" to it.animationEnabled) }
-        return obj("format" to 1, "revision" to state.revision, "instance" to state.instanceId, "commands" to JSONArray(state.processedCommands), "settings" to settings, "core" to core).toString()
+        val settings = state.settings.let { obj(
+            "wage" to it.wage, "onboarded" to it.onboarded, "notifications" to it.notificationsEnabled, "minutes" to it.reminderMinutes, "animation" to it.animationEnabled,
+            "place" to it.place, "layouts" to it.layouts,
+            "pay" to it.pay.let { pay -> obj("allowance" to pay.allowanceEnabled, "firstWeekday" to pay.firstWeekday, "payday" to pay.payday, "periodStart" to pay.periodStart, "goal" to pay.goal) },
+            "badges" to it.seenBadges?.let(::JSONArray), "progress" to it.progressNotification,
+        ) }
+        return obj("format" to FORMAT, "revision" to state.revision, "instance" to state.instanceId, "commands" to JSONArray(state.processedCommands), "settings" to settings, "core" to core).toString()
     }
     fun decode(text: String): PersistentState {
         val tokenizer = JSONTokener(text)
         val o = tokenizer.nextValue()
         require(o is JSONObject && tokenizer.nextClean() == '\u0000') { "저장된 문서 형식을 읽지 못했어요." }
-        require(o.int("format") == 1) { "더 최신 버전에서 저장한 데이터예요. 앱을 업데이트해 주세요." }
+        val format = o.int("format")
+        require(format in 1..FORMAT) { "더 최신 버전에서 저장한 데이터예요. 앱을 업데이트해 주세요." }
         val s = o.getJSONObject("core")
         val active = if (s.nullValue("active")) null else s.getJSONObject("active").let { a ->
             val t = a.getJSONObject("tracking")
@@ -110,7 +134,20 @@ object StateCodec {
             owned = s.getJSONArray("owned").read { OwnedItem(it.string("id"), it.long("created"), it.boolean("equipped")) },
             rewardClock = if (s.nullValue("clock")) null else readAnchor(s.getJSONObject("clock")),
         )
-        val settings = o.getJSONObject("settings").let { UserSettings(it.int("wage"), it.boolean("onboarded"), it.boolean("notifications"), it.int("minutes"), it.boolean("animation")) }
+        val settings = o.getJSONObject("settings").let {
+            val first = UserSettings(it.int("wage"), it.boolean("onboarded"), it.boolean("notifications"), it.int("minutes"), it.boolean("animation"))
+            // Format 1 is the bank before places, layouts, pay estimates and badges: it keeps their defaults.
+            if (format == 1) first else first.copy(
+                place = it.string("place"), layouts = it.string("layouts"),
+                pay = it.getJSONObject("pay").let { pay -> PaySettings(pay.boolean("allowance"), pay.int("firstWeekday"), pay.int("payday"), pay.int("periodStart"), pay.int("goal")) },
+                seenBadges = if (it.nullValue("badges")) null else it.getJSONArray("badges").let { seen -> (0 until seen.length()).map { index ->
+                    val value = seen.get(index)
+                    require(value is String) { "저장된 설정 형식을 읽지 못했어요." }
+                    value
+                } },
+                progressNotification = it.boolean("progress"),
+            )
+        }
         DomainEngine.validate(data); settings.validate()
         val commands = o.getJSONArray("commands").let { a -> (0 until a.length()).map {
             val value = a.get(it)
