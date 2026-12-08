@@ -2,6 +2,8 @@ package com.minseo.piyakbank.ui
 
 import android.view.View
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -19,14 +21,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
@@ -42,7 +47,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 @Composable
-internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Unit, onControlsHeightChanged: (Dp) -> Unit = {}) {
+internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Unit, onHistory: () -> Unit = {}, onControlsHeightChanged: (Dp) -> Unit = {}) {
     val data = ui.data ?: return
     val density = LocalDensity.current
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
@@ -63,6 +68,15 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
     }
     val activeToday = active?.let { EarningsCalculator.earnedOn(it.segments, today, ui.now, zone) } ?: 0L
     val todayPay = completedToday + activeToday
+    val insights = remember(data.records, data.active?.segments, ui.settings.pay, ui.now / 60_000, zone) { PayInsights.of(data, ui.settings.pay, ui.now, zone) }
+    // This week's work and the next badge: two cards, or one row of chips while the place is shown tall.
+    val quests: @Composable () -> Unit = {
+        if (visit.wide) QuestChips(insights, stats, onHistory, onCollection = { collection = true })
+        else QuestCards(insights, stats, onHistory, onCollection = { collection = true })
+    }
+    val payday: (@Composable BoxScope.() -> Unit)? = if (visit.wide) null else Quests.paydayCount(insights)?.let { count ->
+        { PaydaySticker(count, Quests.paydayLabel(insights).orEmpty(), onHistory, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 16.dp)) }
+    }
     Column(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth >= 760.dp
@@ -72,17 +86,19 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
                     if (wide) {
                         Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Top) {
                             Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                                Room(ui, animationChanged = { viewModel.updateAnimation(it) }, visit = visit)
+                                Room(ui, animationChanged = { viewModel.updateAnimation(it) }, visit = visit, overlay = payday)
                                 GrowthCard(data, stats, onCollection = { collection = true })
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                                 EarningsCard(ui, todayPay, running)
+                                quests()
                                 ShopLink(onShop)
                             }
                         }
                     } else {
-                        Room(ui, animationChanged = { viewModel.updateAnimation(it) }, visit = visit)
+                        Room(ui, animationChanged = { viewModel.updateAnimation(it) }, visit = visit, overlay = payday)
                         EarningsCard(ui, todayPay, running)
+                        quests()
                         GrowthCard(data, stats, onCollection = { collection = true })
                         ShopLink(onShop)
                     }
@@ -161,6 +177,8 @@ internal fun Room(
     previewItemId: String? = null,
     animationChanged: ((Boolean) -> Unit)? = null,
     visit: PlaceVisit? = null,
+    /** Drawn over the 3D view, such as the payday sticker in its corner. */
+    overlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var room by remember { mutableStateOf<PiyakRoomView?>(null) }
@@ -230,6 +248,7 @@ internal fun Room(
                     modifier = Modifier.matchParentSize(),
                 )
             }
+            if (overlay != null) Box(Modifier.fillMaxWidth().height(roomHeight)) { overlay() }
         }
         if (!onboarding) {
             if (visit != null && data != null) {
@@ -275,6 +294,65 @@ private fun PanelButton(icon: ImageVector, title: String, description: String, e
         }
         Spacer(Modifier.width(6.dp))
         Text(title, modifier = Modifier.clearAndSetSemantics {})
+    }
+}
+
+/** The two quests side by side; one under the other when a large font leaves a half-width card too little room. */
+@Composable
+private fun QuestCards(insights: PayInsights, stats: WorkStats, onHistory: () -> Unit, onCollection: () -> Unit) {
+    val week = remember(insights) { Quests.week(insights) }
+    val badge = remember(stats) { Quests.badge(stats) }
+    val surface = MaterialTheme.colorScheme.surface
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 300.dp && LocalDensity.current.fontScale <= 1.3f) Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            QuestCard(week, Lavender, WarmInk, Modifier.weight(1f).fillMaxHeight(), onHistory)
+            QuestCard(badge, surface, Peach, Modifier.weight(1f).fillMaxHeight(), onCollection)
+        } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            QuestCard(week, Lavender, WarmInk, Modifier.fillMaxWidth(), onHistory)
+            QuestCard(badge, surface, Peach, Modifier.fillMaxWidth(), onCollection)
+        }
+    }
+}
+
+@Composable
+private fun QuestCard(card: Quests.Card, color: Color, bar: Color, modifier: Modifier, onClick: () -> Unit) {
+    StickerBox(modifier, color = color, inner = Modifier.clickable(onClickLabel = card.action, role = Role.Button, onClick = onClick)
+        .semantics { contentDescription = card.description }) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // The value drops under the title when the two no longer share a line.
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(card.title, style = MaterialTheme.typography.titleSmall)
+                Text(card.value, style = MaterialTheme.typography.labelMedium)
+            }
+            StickerProgress(card.ratio, fill = bar, height = 10.dp)
+            Text(card.detail, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** The same facts as one row of small stickers, for the tall view. */
+@Composable
+private fun QuestChips(insights: PayInsights, stats: WorkStats, onHistory: () -> Unit, onCollection: () -> Unit) {
+    val chips = remember(insights, stats) { Quests.chips(insights, stats) }
+    val surface = MaterialTheme.colorScheme.surface
+    // Room for the hard shadows of the last chip and of the row.
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(end = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        chips.forEach { chip ->
+            GameButton(onClick = if (chip.kind == Quests.Kind.BADGE) onCollection else onHistory, small = true,
+                color = when (chip.kind) { Quests.Kind.WEEK -> Lavender; Quests.Kind.BADGE -> surface; Quests.Kind.PAYDAY -> Peach }) { Text(chip.text) }
+        }
+    }
+}
+
+/** The payday as a tilted peach sticker in the corner of the place. */
+@Composable
+private fun PaydaySticker(count: String, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    GameButton(onClick, modifier.rotate(-4f).semantics { contentDescription = label }, color = Peach, small = true,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("월급날", style = MaterialTheme.typography.labelSmall, modifier = Modifier.clearAndSetSemantics {})
+            Text(count, style = MaterialTheme.typography.titleMedium, modifier = Modifier.clearAndSetSemantics {})
+        }
     }
 }
 

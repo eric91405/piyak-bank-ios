@@ -99,7 +99,7 @@ fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNot
                             Box(Modifier.weight(1f).fillMaxHeight()) {
                                 tabState.SaveableStateProvider(selected) {
                                     when (selected) {
-                                        0 -> HomeScreen(ui, viewModel, onShop = { selected = 1 }, onControlsHeightChanged = { homeControlsHeight = it })
+                                        0 -> HomeScreen(ui, viewModel, onShop = { selected = 1 }, onHistory = { selected = 2 }, onControlsHeightChanged = { homeControlsHeight = it })
                                         1 -> ShopScreen(ui, viewModel)
                                         2 -> HistoryScreen(ui, viewModel)
                                         else -> SettingsScreen(ui, viewModel, onExport, onRequestNotifications)
