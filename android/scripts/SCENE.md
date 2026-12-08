@@ -194,6 +194,20 @@ and capped. The reviewed static views showed no clipped hats, detached clothing
 seams, exploding triangles or new unintended garment intersections. Curved hat
 bands, glasses, necklaces and rug details retained their intended forms.
 
+On 2026-12-08, on the unmerged `android-catchup` branch (code commit `552399e`,
+meshes re-exported from the 1.2 clay models), both `SceneRenderingTest` methods
+passed on the API 36 emulator with 16 KB pages, again on
+`Android Emulator OpenGL ES Translator (Apple M4)`. The first rendered the 81
+catalog previews, nine room combinations and nine outfits with zero findings and
+identical pixels after the EGL context was recreated. The second,
+`roomsWithLayoutsAndOutdoorPlacesRenderOnRealGles`, drew the three rooms in their
+layouts and the four outdoor places with their props and actions (20 checked
+frames, zero findings); its pictures and `report.json` are written to
+`files/scene-gpu-qa/places/`. The four places, the bedroom and the attic were
+looked at once after this run. That run was not repeated on API 26 for this
+branch, and the catalog sheets were not reviewed again one by one, so the
+2026-09-21 review above still describes the earlier meshes.
+
 Run the instrumentation class
 `com.minseo.piyakbank.scene.SceneRenderingTest` on a single emulator with builds
 finished beforehand. It writes generated artifacts to the target app's private
@@ -203,6 +217,7 @@ finished beforehand. It writes generated artifacts to the target app's private
 - `catalog-all-81.png` and `catalog-<slot>.png`: overview and detailed category sheets.
 - `rooms-nine-combinations.png` and `outfits-nine-combinations.png`: fitted combinations.
 - `catalog/`, `rooms/`, `outfits/`, `context-before.png`, `context-after.png`: individual renders.
+- `places/`: the three rooms in their layouts, the four outdoor places with props and actions, and their own `report.json`.
 
 Pull those generated files with `adb exec-out run-as <target-package>`; the isolated
 UI test build uses `com.minseo.piyakbank.uitest`, while the ordinary debug build uses

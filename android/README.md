@@ -1,35 +1,41 @@
 # 삐약뱅크 Android
 
-근무 시간을 기록하고, 모은 포인트로 삐약이의 3D 방을 꾸미는 네이티브 Android 앱입니다. 휴대폰·태블릿, 홈 화면 위젯, 연결된 Wear OS 시계 앱을 함께 제공합니다. iOS 프로젝트와 같은 저장소 안에 있지만 Android 빌드는 이 폴더에서 독립적으로 실행합니다.
+근무 시간을 기록하고, 모은 포인트로 삐약이의 3D 방을 꾸미는 네이티브 Android 앱입니다. 휴대폰·태블릿, 홈 화면 위젯과 빠른 설정 타일, 연결된 Wear OS 시계 앱을 함께 제공합니다. iOS 프로젝트와 같은 저장소 안에 있지만 Android 빌드는 이 폴더에서 독립적으로 실행합니다.
 
 첫 버전은 무료이며 앱 계정, 광고, 인앱 결제, AI 대화 기능이 없습니다. 시급으로 계산한 금액은 **세전 예상 수익**이며, 실제 급여 지급이나 금융 계좌를 제공하지 않습니다.
 
 ## 기능
 
-- **근무:** 시작·휴식·재개·종료, 프로세스 재시작 후 복구, 시급 기반 예상 수익, 근무 알림.
+- **근무:** 시작·휴식·재개·종료, 프로세스 재시작 후 복구, 시급 기반 예상 수익, 근무 알림. 설정에서 켜면 근무하는 동안 휴식을 뺀 근무 시간과 쉬기·마치기 버튼을 알림에 계속 띄웁니다(iOS의 잠금화면 실시간 현황에 해당).
+- **급여 예상:** 근무 기록 탭의 이번 주 카드(근무 시간·예상 수익·예상 주휴수당)와 월급날 카드(D-day·정산 기간·목표 진행률), 홈의 퀘스트 카드. 모두 세전 참고치이며 주휴수당은 합계에 더하지 않습니다.
 - **보상:** 시급과 관계없이 유급 타이머 10분에 100P, 한국 시간 하루 최대 4,800P. 한 타이머의 보상은 누적 유급 24시간까지입니다. 수동 기록과 기록 수정은 포인트를 추가하지 않습니다.
-- **꾸미기:** 81종 카탈로그, 종류·보유 여부 필터, 실제 3D 모델 미리보기, 구매·장착·해제, 배회와 가구 상호작용.
+- **꾸미기:** 97종 카탈로그(방·의상 81종 + 바깥 장소 전용 소품 16종), 종류·보유 여부 필터, 실제 3D 모델 미리보기, 구매·장착·해제, 배회와 가구 상호작용. 바깥 소품은 꾸미기 탭이 아니라 각 장소의 소품 자리에서 삽니다.
+- **장소:** 우리 방·침실·다락방과 방 배치, 바깥 장소 네 곳(상점가 골목·텃밭 농장·옥상 정원·숲속 캠핑장). 노점 간식, 일한 시간만큼 자라는 텃밭, 옥상 사진(저장 위치를 고르는 PNG 파일 저장).
+- **도감과 배지:** 아이템·맛·수확 도감과 근무 배지, 새 배지·새 아이템의 짧은 축하. 배지는 포인트를 주지 않습니다.
 - **기록:** 기기 시간대의 월별·일별 수익, 근무·휴식·시급 변경 구간 편집, 오래된 revision의 덮어쓰기 방지, CSV 내보내기.
 - **화면:** 휴대폰 탭과 큰 화면 탐색 레일, 넓은 홈 화면의 두 열 배치, 다크 모드, 큰 글꼴용 스크롤, 회전 후 편집 초안 복원.
-- **주변 화면:** 홈 화면 위젯의 수익·근무 상태, Wear OS의 근무 상태 확인과 원격 시작·휴식·재개·종료 요청.
+- **주변 화면:** 홈 화면 위젯의 수익·근무 상태와 근무 시작·쉬기·다시 일하기 버튼, 빠른 설정 타일(켜면 근무 시작, 끄면 근무 마치기), Wear OS의 근무 상태 확인과 원격 시작·휴식·재개·종료 요청.
+
+iOS의 홈 ‘말 걸기’(Apple 기기 안 모델 전용)와 Siri·단축어는 Android에 없습니다. 위젯·알림·타일의 버튼은 그렸을 때의 근무와 지금 저장된 근무가 같을 때만 적용하고, 근무 마치기는 잠금을 해제한 뒤에만 실행합니다.
 
 위젯은 초 단위 타이머가 아닙니다. 시스템 갱신·절전 조건에 따라 늦을 수 있으며 최신 값은 앱에서 확인합니다. Wear OS 앱은 Android 휴대폰의 원본 기록을 사용하며 단독 앱으로 동작하지 않습니다. iPhone과 연결된 시계와 이 Android 앱 사이의 연동은 제공하지 않습니다. [Wear Data Layer 공식 안내](https://developer.android.com/training/wearables/data/overview)
 
 ## 현재 검증 상태
 
-2026-09-25 기준 **Android 자동 테스트 134개(JVM 83 + 휴대폰 46 + Wear 5)가 통과**했습니다. 실제 최소 API 26에서는 ATF를 제외한 45개, 최소 Wear API 30에서는 5개가 통과했습니다. [PR #5](https://github.com/eric91405/piyak-bank-ios/pull/5)의 코드 커밋 `8fe25b7`에서 [Android CI](https://github.com/eric91405/piyak-bank-ios/actions/runs/36113766276)와 [iOS CI](https://github.com/eric91405/piyak-bank-ios/actions/runs/36113766453)가 통과했습니다.
+**2026-12-08 `android-catchup` 브랜치(병합·푸시 전, 로컬 실행):** iOS 1.1·1.2 기능을 옮긴 뒤 **JVM 202개(코어 129 + 앱 61 + Wear 12)와 API 36 휴대폰 기기 테스트 60개가 통과**했습니다. 최소 API 26과 Wear OS 기기 테스트, R8 설치본 수동 QA, 원격 CI는 이 브랜치에서 아직 실행하지 않았습니다.
 
-| 범위 | 확인된 결과 |
+| 범위 | 2026-12-08에 확인한 결과 |
 | --- | --- |
-| Release | 양쪽 APK·unsigned AAB 생성, Lint 오류 0, 네이티브 16 KB 정렬 통과. 경고는 휴대폰 18·Wear 14, 각 hint 1 |
-| 3D | 81종, 메시 363개·삼각형 246,752개. GLES에서 81종·방 9조합·의상 9조합·EGL 복구 검사 |
-| 화면 | 실제 Activity 회전·재생성, 좁은/가로/태블릿 viewport·글꼴 2배 자동 검사와 OS 분할 화면·최대 표시 크기 수동 확인 |
-| 접근성 | ATF·플랫폼 접근성 트리 통과, 실제 TalkBack 주요 탐색·조작 확인. 스위치 접근은 가상 키 미인식으로 환경 차단 |
-| 예외 | API 26 정수 API, CSV 취소·쓰기 실패·회전, 개별 알림 채널과 API 36 권한 거부/재허용 확인 |
-| R8 수동 QA | API 36 실제 16 KB 페이지에서 근무·3D·기록, QA 업데이트·재시작·재부팅 후 101원/6P 보존 |
+| 에셋 | 카탈로그 97종 일치. 방·의상 81종과 방 3곳 메시 496개·삼각형 318,736개, 바깥 장소 4곳·소품 16종 메시 558개·삼각형 580,404개 검사 통과 |
+| Release | 양쪽 Debug APK·unsigned AAB 생성, Lint 오류 0, 네이티브 16 KB 정렬 통과. 경고는 휴대폰 27·Wear 15, 각 hint 1 |
+| 기기 테스트 | 실제 16 KB 페이지 API 36 에뮬레이터의 격리 `.uitest`에서 60개: SQLite·CSV·알림·설정·Compose·ATF·장소·급여 예상·도감 축하·위젯/알림/빠른 설정의 근무 버튼 |
+| 3D | GLES에서 81종·방 9조합·의상 9조합·EGL 복구, 방 3곳의 배치와 바깥 장소 4곳 렌더링 검사 |
+| 실행하지 않음 | API 26 휴대폰, Wear OS 기기 테스트, R8 수동 QA·TalkBack·분할 화면, 실제 런처의 위젯과 잠긴 화면의 알림·타일 |
 | 남은 단계 | 물리 휴대폰–Wear 연결·GPU·알림·위젯·배터리·보조 입력, 배포 서명과 Play 설치 |
 
-정확한 환경·실행 증거·제약은 [검증 기록](docs/VALIDATION.md), 시나리오는 [UI 계획](docs/UI_TEST_PLAN.md)에 있습니다. 134개는 OS별 반복 검사를 중복 합산하지 않은 수치이며 모든 기기·아이템 조합을 완전 탐색했다는 뜻은 아닙니다. 기존 개인 Google Play 계정의 실제 조건과 최종 서명은 [출시 체크리스트](docs/PLAY_STORE.md)에 따라 확인해야 합니다.
+**2026-09-25 `main`(PR #5):** 그때의 코드로 Android 자동 테스트 134개(JVM 83 + 휴대폰 46 + Wear 5), 최소 API 26의 45개, R8 수동 QA·TalkBack·분할 화면을 확인했고 [Android CI](https://github.com/eric91405/piyak-bank-ios/actions/runs/36113766276)와 [iOS CI](https://github.com/eric91405/piyak-bank-ios/actions/runs/36113766453)가 통과했습니다. 이 결과는 이전 코드·에셋에 대한 것이므로 위 표와 합산하지 않습니다.
+
+정확한 환경·실행 증거·제약은 [검증 기록](docs/VALIDATION.md), 시나리오는 [UI 계획](docs/UI_TEST_PLAN.md)에 있습니다. 테스트 수는 OS별 반복 검사를 중복 합산하지 않은 수치이며 모든 기기·아이템 조합을 완전 탐색했다는 뜻은 아닙니다. 기존 개인 Google Play 계정의 실제 조건과 최종 서명은 [출시 체크리스트](docs/PLAY_STORE.md)에 따라 확인해야 합니다.
 
 ## 개발 환경
 
@@ -58,6 +64,14 @@ nice -n 15 ./gradlew --no-daemon --max-workers=1 :app:assembleDebug :wear:assemb
 nice -n 15 ./gradlew --no-daemon --max-workers=1 :app:assembleDebugAndroidTest
 ```
 
+에셋 검사는 Gradle 없이 실행합니다.
+
+```sh
+python3 core/verify_catalog.py
+python3 scripts/check_scene_assets.py
+python3 scripts/check_place_assets.py
+```
+
 기본 Debug 기기 검사는 SQLite 중심이며, UI·CSV·알림 예외는 별도 `.uitest` 설치본에서만 실행합니다. 먼저 아래 APK를 빌드한 뒤 QA 전용 기기 하나를 켭니다. 이 변형의 합성 데이터·테스트 제공자는 일반 Debug·Release와 분리됩니다.
 
 ```sh
@@ -66,7 +80,7 @@ nice -n 15 ./gradlew --no-daemon --max-workers=1 -PpiyakUiTest=true :app:assembl
 nice -n 15 ./gradlew --no-daemon --max-workers=1 -PpiyakUiTest=true :app:connectedUiTestAndroidTest
 ```
 
-API 26 원격 CI는 Linux KVM에서 미리 빌드한 APK를 설치한 뒤 `am instrument`를 실행합니다. `scripts/verify_instrumentation.py`가 실패·크래시·빈 실행·예상치 못한 skip을 거부하며 로그와 GPU 결과를 artifact로 남깁니다. 아직 원격 통과 결과를 확인하기 전입니다.
+API 26 원격 CI는 Linux KVM에서 미리 빌드한 APK를 설치한 뒤 `am instrument`를 실행합니다. `scripts/verify_instrumentation.py`가 실패·크래시·빈 실행·예상치 못한 skip·필수 테스트 묶음 누락을 거부하며 로그와 GPU 결과를 artifact로 남깁니다. `android-catchup` 브랜치는 아직 푸시하지 않아 이 원격 실행 결과가 없습니다.
 
 Release 코드 축소와 Lint, 배포 번들을 다시 검증하는 명령입니다. 실제 업로드에는 소유자가 준비한 서명이 필요합니다.
 
@@ -97,12 +111,12 @@ nice -n 15 ./gradlew --no-daemon --max-workers=1 :app:bundleRelease :wear:bundle
 
 ```text
 android/
-├── core/                   # 급여·보상·아이템·기록·시계 명령의 순수 Kotlin 규칙
+├── core/                   # 급여·보상·아이템·장소·도감·기록·시계 명령의 순수 Kotlin 규칙
 ├── app/
 │   └── src/
 │       ├── main/java/com/minseo/piyakbank/
 │       │   ├── ui/         # Compose 화면, 초안과 대화상자 상태
-│       │   ├── platform/   # 저장소, 알림, 위젯, 시계 통신, 내보내기
+│       │   ├── platform/   # 저장소, 알림, 위젯·빠른 설정 타일, 시계 통신, 내보내기
 │       │   └── scene/      # 공용 OpenGL 3D 방과 캐릭터 동작
 │       ├── main/assets/    # 카탈로그 썸네일과 변환된 3D 모델
 │       ├── test/           # JVM 테스트
@@ -117,8 +131,8 @@ android/
 
 ## 데이터와 개인정보
 
-시급·근무·포인트·아이템의 원본은 휴대폰의 앱 저장소에 보관합니다. 개발자 서버, 광고, 이용 행태 분석 전송은 없습니다. 앱 삭제·초기화 전에 필요한 내용을 CSV로 보관해야 하며, CSV는 백업 복원 파일이 아닙니다.
+시급·근무·포인트·아이템의 원본은 휴대폰의 앱 저장소에 보관합니다. 개발자 서버, 광고, 이용 행태 분석 전송은 없습니다. 앱 삭제·초기화 전에 필요한 내용을 CSV로 보관해야 하며, CSV는 백업 복원 파일이 아닙니다. 근무 중 진행 표시를 켜면 알림에 근무 시간·시급과 그 근무의 예상 수익이 보이고(잠금화면에서 민감한 내용을 숨긴 기기에는 시급·금액 제외), 옥상 사진은 저장을 고를 때만 사용자가 정한 위치에 PNG 파일로 씁니다.
 
 연결된 Wear OS에는 근무 상태·오늘 예상 수익·잔액·장착 정보가 전달됩니다. Google Play services의 Wear Data Layer는 Bluetooth를 사용할 수 없으면 Google 클라우드를 통한 종단 간 암호화 중계를 사용할 수 있습니다. 앱의 `INTERNET` 권한 부재가 이러한 중계를 막는다는 의미는 아닙니다. 같은 패키지 이름과 서명으로 설치된 Android 휴대폰·시계 간에 통신합니다. [Google의 통신·서명 안내](https://developer.android.com/training/wearables/data/overview)
 
-Android 전용 공개 개인정보처리방침: [개인정보처리방침](https://eric91405.github.io/piyak-bank-ios/privacy-android/). Pages 소스는 `main`의 `/docs`이며 2026-09-21 로그인 없이 HTTP 200 응답과 정책 내용을 확인했습니다. 배포 전 공개 페이지와 앱 내 안내의 일치를 확인해야 합니다. 운영자 김민서, 지원 문의 [eric91405@gmail.com](mailto:eric91405@gmail.com).
+Android 전용 공개 개인정보처리방침: [개인정보처리방침](https://eric91405.github.io/piyak-bank-ios/privacy-android/). Pages 소스는 `main`의 `/docs`이며 2026-09-21 로그인 없이 HTTP 200 응답과 정책 내용을 확인했습니다. 배포 전 공개 페이지와 앱 내 안내의 일치를 확인해야 합니다. 진행 표시·위젯 버튼·사진 저장을 반영한 `docs/PRIVACY_ANDROID.md`의 수정은 `android-catchup` 브랜치에만 있어 병합 전에는 공개 페이지에 나타나지 않습니다. 운영자 김민서, 지원 문의 [eric91405@gmail.com](mailto:eric91405@gmail.com).

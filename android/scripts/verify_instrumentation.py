@@ -13,10 +13,13 @@ REQUIRED_CLASSES = {
     "com.minseo.piyakbank.platform.ExceptionFlowsTest",
     "com.minseo.piyakbank.platform.ExportCoordinatorTest",
     "com.minseo.piyakbank.platform.SettingsRepositoryTest",
+    "com.minseo.piyakbank.platform.WorkOutsideFlowsTest",
     "com.minseo.piyakbank.scene.SceneRenderingTest",
     "com.minseo.piyakbank.ui.AdaptiveAccessibilityTest",
     "com.minseo.piyakbank.ui.AdaptiveActivityRecreationTest",
     "com.minseo.piyakbank.ui.PiyakUserFlowsTest",
+    "com.minseo.piyakbank.ui.PlaceFlowsTest",
+    "com.minseo.piyakbank.ui.WorkInsightFlowsTest",
 }
 ALLOWED_API26_SKIPS = {
     "com.minseo.piyakbank.ui.AdaptiveAccessibilityTest#accessibilityFrameworkChecksHomeTabsSettingsAndRecordEditor",
