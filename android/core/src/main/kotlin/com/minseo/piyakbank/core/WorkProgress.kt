@@ -26,8 +26,14 @@ object WorkProgress {
         val detail: String get() = "${duration(paidMillis)} · 이번 근무 ${PayText.won(earned)} (세전 예상)"
     }
 
-    /** 알림 쪽이 기억하는 것: 지금 떠 있는 근무와 그 단계, 또는 끝난 근무의 결과. */
-    data class Posted(val sessionId: String, val stage: String, val finished: Boolean)
+    /**
+     * 알림 쪽이 기억하는 것: 지금 떠 있는 근무와 그 단계, 또는 끝난 근무의 결과.
+     * `timerStartMillis`는 떠 있는 시계의 출발점이다. 기기 시각이 바뀌면 달라진다.
+     */
+    data class Posted(val sessionId: String, val stage: String, val finished: Boolean, val timerStartMillis: Long? = null)
+
+    /** 시계의 출발점이 이만큼 넘게 어긋나면 다시 그린다. 작은 시각 보정에는 다시 올리지 않는다. */
+    const val clockToleranceMillis = 2_000L
 
     sealed interface Plan {
         /** 떠 있는 것을 내린다. */
@@ -73,8 +79,10 @@ object WorkProgress {
         val live = live(data, instanceId, wage, nowMillis)
         if (live != null) {
             if (dismissed == live.sessionId) return Plan.Leave
-            // 같은 근무의 같은 단계라면 시스템이 시계를 그리고 있다.
-            val same = posted != null && !posted.finished && posted.sessionId == live.sessionId && posted.stage == live.shown.stage
+            // 같은 근무의 같은 단계라면 시스템이 시계를 그리고 있다. 다만 시스템의 시계는 기기 시각을
+            // 따르므로, 사용자가 기기 시각을 바꿔 근무 시간표가 옮겨졌다면 출발점을 다시 알려 준다.
+            val same = posted != null && !posted.finished && posted.sessionId == live.sessionId && posted.stage == live.shown.stage &&
+                (live.paused || posted.timerStartMillis?.let { kotlin.math.abs(it - live.timerStartMillis) <= clockToleranceMillis } == true)
             return if (same) Plan.Leave else Plan.Show(live)
         }
         if (posted == null || posted.finished) return Plan.Leave

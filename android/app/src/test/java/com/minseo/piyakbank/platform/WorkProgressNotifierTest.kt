@@ -21,7 +21,7 @@ class WorkProgressNotifierTest {
         override fun dismissed() = swiped
         override fun show(live: WorkProgress.Live) {
             if (refuse) throw SecurityException("revoked")
-            posted = WorkProgress.Posted(live.sessionId, live.shown.stage, false); log += "show ${live.title} / ${live.detail}"
+            posted = WorkProgress.Posted(live.sessionId, live.shown.stage, false, live.timerStartMillis); log += "show ${live.title} / ${live.detail}"
         }
         override fun result(finished: WorkProgress.Finished) {
             if (refuse) throw SecurityException("revoked")

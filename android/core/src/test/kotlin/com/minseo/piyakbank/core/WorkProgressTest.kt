@@ -10,7 +10,7 @@ class WorkProgressTest {
     private fun live(bank: TestBank) = WorkProgress.live(bank.state, instance, 9_999, bank.now().wallMillis)
     private fun plan(bank: TestBank, posted: WorkProgress.Posted?, dismissed: String? = null, enabled: Boolean = true, onboarded: Boolean = true) =
         WorkProgress.plan(enabled, onboarded, bank.state, instance, 9_999, posted, dismissed, bank.now().wallMillis)
-    private fun posted(live: WorkProgress.Live) = WorkProgress.Posted(live.sessionId, live.shown.stage, false)
+    private fun posted(live: WorkProgress.Live) = WorkProgress.Posted(live.sessionId, live.shown.stage, false, live.timerStartMillis)
 
     @Test fun theNotificationShowsPaidTimeAndTheWage() {
         val bank = TestBank()
@@ -72,6 +72,35 @@ class WorkProgressTest {
         assertTrue((paused as WorkProgress.Plan.Show).live.paused)
         bank.advance(MINUTE); bank.resume()
         assertFalse((plan(bank, posted(paused.live)) as WorkProgress.Plan.Show).live.paused)
+    }
+
+    @Test fun aChangedDeviceClockRedrawsTheRunningClock() {
+        val bank = TestBank()
+        bank.start(); bank.advance(10 * MINUTE)
+        val shown = live(bank)!!
+        // 시각이 조금 보정된 정도로는 다시 올리지 않는다.
+        val nudged = bank.now().let { it.copy(wallMillis = it.wallMillis + 500) }
+        val drifted = DomainEngine.checkpoint(bank.state, nudged)
+        assertEquals(WorkProgress.Plan.Leave, WorkProgress.plan(true, true, drifted, instance, 9_999, posted(shown), null, nudged.wallMillis))
+
+        // 사용자가 기기 시각을 두 시간 앞으로 돌렸다. 근무 시간은 그대로이고 시간표만 옮겨진다.
+        val jumped = bank.now().let { it.copy(wallMillis = it.wallMillis + 2 * HOUR) }
+        val moved = DomainEngine.checkpoint(bank.state, jumped)
+        val redraw = WorkProgress.plan(true, true, moved, instance, 9_999, posted(shown), null, jumped.wallMillis)
+        val again = (redraw as WorkProgress.Plan.Show).live
+        assertEquals(10 * MINUTE, again.paidMillis)
+        assertEquals(shown.timerStartMillis + 2 * HOUR, again.timerStartMillis)
+        assertEquals(shown.shown, again.shown)
+        // 다시 올린 뒤에는 그대로 둔다. 쉬는 중에는 시계가 없으니 시각이 바뀌어도 그대로다.
+        assertEquals(WorkProgress.Plan.Leave, WorkProgress.plan(true, true, moved, instance, 9_999, posted(again), null, jumped.wallMillis + MINUTE))
+        bank.pause()
+        val resting = live(bank)!!
+        val later = bank.now().let { it.copy(wallMillis = it.wallMillis + 2 * HOUR) }
+        assertEquals(WorkProgress.Plan.Leave, WorkProgress.plan(true, true, DomainEngine.checkpoint(bank.state, later), instance, 9_999, posted(resting), null, later.wallMillis))
+        // 출발점을 모르는 옛 기록은 한 번 다시 그린다.
+        bank.resume()
+        val working = live(bank)!!
+        assertTrue(plan(bank, WorkProgress.Posted(working.sessionId, working.shown.stage, false)) is WorkProgress.Plan.Show)
     }
 
     @Test fun theResultStaysOnlyForASavedShift() {

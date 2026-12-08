@@ -96,7 +96,8 @@ object WorkProgressNotifier {
         override fun posted(): WorkProgress.Posted? = try {
             val session = prefs.getString("session", null)
             if (session == null || manager.activeNotifications.none { it.id == ID }) null
-            else WorkProgress.Posted(session, prefs.getString("stage", null).orEmpty(), prefs.getBoolean("finished", false))
+            else WorkProgress.Posted(session, prefs.getString("stage", null).orEmpty(), prefs.getBoolean("finished", false),
+                if (prefs.contains("timer")) prefs.getLong("timer", 0) else null)
         } catch (_: ClassCastException) { null }
 
         override fun dismissed(): String? = try { prefs.getString("dismissed", null) } catch (_: ClassCastException) { null }
@@ -121,7 +122,8 @@ object WorkProgressNotifier {
                 .setOngoing(true).setCategory(Notification.CATEGORY_PROGRESS).setPublicVersion(covered).setDeleteIntent(dismissed)
             live.actions.forEach { builder.addAction(button(it)) }
             manager.notify(ID, builder.build())
-            prefs.edit().clear().putString("session", live.sessionId).putString("stage", live.shown.stage).putBoolean("finished", false).apply()
+            prefs.edit().clear().putString("session", live.sessionId).putString("stage", live.shown.stage).putBoolean("finished", false)
+                .putLong("timer", live.timerStartMillis).apply()
         }
 
         override fun result(finished: WorkProgress.Finished) {
