@@ -1,15 +1,15 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="12dp" android:background="@drawable/widget_background">
+    <!-- Keep widget_bank_preview.xml in the same shape: the widget picker shows that copy with sample values. -->
     <!-- The text gives way first, so the work button below always keeps its full height. -->
-    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:paddingStart="4dp" android:paddingEnd="4dp">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:baselineAligned="true">
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/app_name" android:textColor="#554536" android:textStyle="bold" android:textSize="14sp" android:maxLines="1" />
-            <TextView android:id="@+id/widget_status" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:gravity="end" android:text="@string/widget_initial_status" android:textColor="#625C51" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:paddingStart="4dp" android:paddingEnd="4dp">
+            <TextView android:id="@+id/widget_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/widget_initial_status" android:textColor="#554536" android:textStyle="bold" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/widget_amount" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:includeFontPadding="false" android:text="@string/widget_initial_amount" android:textColor="#332E28" android:textSize="24sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/widget_points" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="@string/widget_initial_points" android:textColor="#625C51" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/widget_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/widget_initial_instruction" android:textColor="#625C51" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
         </LinearLayout>
-        <TextView android:id="@+id/widget_amount" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:includeFontPadding="false" android:text="@string/widget_initial_amount" android:textColor="#332E28" android:textSize="24sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:baselineAligned="true">
-            <TextView android:id="@+id/widget_points" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_initial_points" android:textColor="#625C51" android:textSize="14sp" android:maxLines="1" />
-            <TextView android:id="@+id/widget_time" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:gravity="end" android:text="@string/widget_initial_instruction" android:textColor="#625C51" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
-        </LinearLayout>
+        <!-- The chick fills the room the text leaves and shrinks first when the widget is short. -->
+        <ImageView android:layout_width="wrap_content" android:layout_height="match_parent" android:maxWidth="96dp" android:adjustViewBounds="true" android:scaleType="fitEnd" android:src="@drawable/widget_mascot" android:importantForAccessibility="no" />
     </LinearLayout>
     <Button android:id="@+id/widget_action" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:layout_marginTop="6dp" android:background="@drawable/widget_button" android:stateListAnimator="@null" android:textAllCaps="false" android:textColor="#2B2A3F" android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:visibility="gone" />
 </LinearLayout>

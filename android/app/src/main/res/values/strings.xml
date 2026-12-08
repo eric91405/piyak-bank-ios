@@ -6,6 +6,12 @@
     <string name="widget_initial_amount">0원</string>
     <string name="widget_initial_points">0 P</string>
     <string name="widget_initial_instruction">앱에서 시작해 주세요</string>
+    <!-- Sample values for the widget picker preview only. -->
+    <string name="widget_preview_status">삐약이와 근무 중</string>
+    <string name="widget_preview_amount">25,800원</string>
+    <string name="widget_preview_points">1,500 P</string>
+    <string name="widget_preview_time">14:30 기준</string>
+    <string name="widget_preview_action">잠깐 쉬기</string>
     <!-- Wear Data Layer discovers this reserved resource by name, without an R reference. -->
     <string-array name="android_wear_capabilities" translatable="false" tools:ignore="UnusedResources">
         <item>piyak_phone_v1</item>
