@@ -194,7 +194,7 @@ and capped. The reviewed static views showed no clipped hats, detached clothing
 seams, exploding triangles or new unintended garment intersections. Curved hat
 bands, glasses, necklaces and rug details retained their intended forms.
 
-On 2026-12-08, on the unmerged `android-catchup` branch (code commit `552399e`,
+On 2026-12-08, on the unmerged `android-catchup` branch (code commit `459f3a2`,
 meshes re-exported from the 1.2 clay models), both `SceneRenderingTest` methods
 passed on the API 36 emulator with 16 KB pages, again on
 `Android Emulator OpenGL ES Translator (Apple M4)`. The first rendered the 81
@@ -204,8 +204,9 @@ identical pixels after the EGL context was recreated. The second,
 layouts and the four outdoor places with their props and actions (20 checked
 frames, zero findings); its pictures and `report.json` are written to
 `files/scene-gpu-qa/places/`. The four places, the bedroom and the attic were
-looked at once after this run. That run was not repeated on API 26 for this
-branch, and the catalog sheets were not reviewed again one by one, so the
+looked at once after an API 36 run. Both methods also passed on the local
+API 26 ARM64 emulator with the same APK and the same zero findings; of its
+pictures only the four outdoor places were looked at. The catalog sheets were not reviewed again one by one, so the
 2026-09-21 review above still describes the earlier meshes.
 
 Run the instrumentation class
