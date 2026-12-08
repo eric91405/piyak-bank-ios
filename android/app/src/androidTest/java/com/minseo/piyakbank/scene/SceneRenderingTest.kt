@@ -188,7 +188,103 @@ class SceneRenderingTest {
         }
     }
 
-    private fun validateComposition(composition: SceneAssets.Composition, id: String): Int {
+    /**
+     * The 1.2 rooms and the four outdoor places, through the production loader, shaders
+     * and cameras: every layout of the bedroom and the attic, every place near and wide
+     * with one of its props, the farm's plot with a ripe crop, and a few moments of what
+     * the chick does there. Generated pictures for a person to look at; the checks here
+     * only refuse a blank, flat or failed frame.
+     */
+    @Test(timeout = 300_000)
+    fun roomsWithLayoutsAndOutdoorPlacesRenderOnRealGles() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val output = File(context.filesDir, "scene-gpu-qa/places").apply { check(mkdirs() || isDirectory) }
+        val rooms = SceneAssets.load(context.assets)
+        val places = PlaceAssets.load(context.assets)
+        val findings = mutableListOf<String>()
+        val report = JSONArray()
+        val wearing = mapOf("bg" to "bg.night_sky", "bigFurniture" to "bigFurniture.sofa", "floorProp" to "floorProp.plant", "wallDeco" to "wallDeco.clock",
+            "rug" to "rug.star", "headTop" to "headTop.straw_hat", "neck" to "neck.scarf_coral", "bodyFront" to "bodyFront.hoodie_mint", "eyes" to "eyes.round_glasses")
+            .filter { (_, id) -> Catalog.items.any { it.id == id } }
+        OffscreenGles(640, 480).use { egl ->
+            var failure: String? = null
+            var said = ""
+            val renderer = RoomRenderer(onReady = {}, onFailure = { failure = it }, onActivity = { said = it })
+            renderer.onSurfaceCreated(null, null)
+            checkGl("shaders")
+            renderer.onSurfaceChanged(null, 640, 480)
+            fun shot(id: String, colors: Int = 12) {
+                GLES20.glFinish()
+                check(failure == null) { "$id: production renderer failed: $failure" }
+                checkGl(id)
+                val image = egl.readImage(640, 480)
+                val metrics = inspect(image)
+                save(image, File(output, "$id.png")); image.recycle()
+                report.put(metrics.json().put("id", id).put("said", said))
+                if (metrics.colors < colors || metrics.contrast < 22) findings += "$id: flat render (${metrics.colors} colors, ${metrics.contrast} contrast)"
+            }
+            fun still(id: String, composition: SceneAssets.Composition, settings: RoomRenderer.Configuration) {
+                // A place reaches out to its far hills; a room stays within a few metres.
+                validateComposition(composition.copy(batches = composition.batches.filter { it.stride == SceneAssets.STRIDE }), id, if (composition.place == null) 100f else 300f)
+                renderer.configuration = settings
+                renderer.heading = 0f; renderer.zoom = 1f; renderer.resetClock = true
+                renderer.pending.set(composition)
+                renderer.onDrawFrame(null)
+                shot(id)
+            }
+            com.minseo.piyakbank.core.Rooms.rooms.forEach { room ->
+                com.minseo.piyakbank.core.Rooms.layouts(room).forEach { layout ->
+                    still("room-$room-${layout.id}", rooms.compose(wearing, null, room, layout), RoomRenderer.Configuration(wearing, animated = false, working = false, layout = layout))
+                }
+            }
+            PlaceMap.PLACES.forEach { place ->
+                val prop = Catalog.items.first { it.id.startsWith("${place}Prop.") }.id
+                val equipped = wearing + ("${place}Prop" to prop)
+                val scenery = places.scenery(place, context.assets)
+                val bare = SceneAssets.Composition(places.world(place, null, context.assets) + rooms.character(wearing), rooms.rigs, null, scenery)
+                still("place-$place", bare, RoomRenderer.Configuration(wearing, animated = false, working = false))
+                val growing = if (place == "farm") PlaceChoreography.Growing("tomato", "방울토마토", 3) else null
+                if (growing != null) renderer.groups += Triple("garden", growing.crop, places.garden(growing.crop, growing.stage, context.assets))
+                val dressed = SceneAssets.Composition(places.world(place, prop, context.assets) + rooms.character(equipped), rooms.rigs, null, scenery)
+                still("place-$place-prop-wide", dressed, RoomRenderer.Configuration(equipped, animated = false, working = false, growing = growing, wide = true))
+                // A few seconds of the walk on the scene's own clock, then what the place is for.
+                renderer.configuration = RoomRenderer.Configuration(equipped, animated = true, working = false, growing = growing)
+                fun play(seconds: Double) { repeat((seconds / .1).toInt()) { SystemClock.sleep(100); renderer.onDrawFrame(null) } }
+                // Walks over first: plays until the chick says what it has started doing.
+                fun playUntil(line: String) { var frames = 0; while (said != line) { check(frames++ < 400) { "$place: never reached \"$line\" (last: $said)" }; SystemClock.sleep(100); renderer.onDrawFrame(null) } }
+                play(1.0)
+                when (place) {
+                    "street" -> {
+                        val snack = com.minseo.piyakbank.core.SnackStall.menu[0]
+                        renderer.groups += Triple("held", "snack:${snack.id}", places.held("snack:${snack.id}", context.assets))
+                        renderer.perform(PlaceChoreography.Action.Eat(snack)); play(1.6)
+                    }
+                    "farm" -> {
+                        val crop = com.minseo.piyakbank.core.Garden.crops.first { it.id == "tomato" }
+                        renderer.groups += Triple("held", "crop:${crop.id}", places.held("crop:${crop.id}", context.assets))
+                        renderer.perform(PlaceChoreography.Action.Harvest(crop)); play(7.0)
+                    }
+                    "roof" -> { renderer.perform(PlaceChoreography.Action.Bubbles); playUntil("후~ 비눗방울 부는 중"); play(2.4) }
+                    else -> { renderer.perform(PlaceChoreography.Action.Roast); play(7.5) }
+                }
+                shot("place-$place-action")
+                renderer.groups += Triple("garden", "", emptyList())
+                renderer.groups += Triple("held", "", emptyList())
+            }
+            // The camp's nap has its own camera, in front of the hammock.
+            renderer.perform(PlaceChoreography.Action.Hammock)
+            var frames = 0
+            while (said != "해먹에서 흔들흔들 낮잠 자는 중") { check(frames++ < 400) { "never reached the hammock (last: $said)" }; SystemClock.sleep(100); renderer.onDrawFrame(null) }
+            repeat(60) { SystemClock.sleep(100); renderer.onDrawFrame(null) }
+            shot("place-camp-hammock")
+        }
+        File(output, "report.json").writeText(JSONObject().put("api", Build.VERSION.SDK_INT).put("device", Build.MODEL).put("frames", report)
+            .put("findings", JSONArray(findings)).put("scope", "Offscreen production OpenGL ES rendering; generated artifacts, not UI screenshots").toString(2))
+        assertTrue(findings.joinToString("\n"), findings.isEmpty())
+        assertEquals(7 + 4 * 3 + 1, report.length())
+    }
+
+    private fun validateComposition(composition: SceneAssets.Composition, id: String, reach: Float = 100f): Int {
         check(composition.batches.isNotEmpty()) { "$id: no draw batches" }
         var count = 0
         composition.batches.forEach { batch ->
@@ -199,7 +295,7 @@ class SceneRenderingTest {
             repeat(vertices) { vertex ->
                 val offset = vertex * SceneAssets.STRIDE
                 for (component in 0 until SceneAssets.STRIDE) check(data.get(offset + component).isFinite()) { "$id: nonfinite vertex" }
-                for (axis in 0..2) check(abs(data.get(offset + axis)) < 100f) { "$id: exploded geometry" }
+                for (axis in 0..2) check(abs(data.get(offset + axis)) < reach) { "$id: exploded geometry" }
                 val nx = data.get(offset + 3); val ny = data.get(offset + 4); val nz = data.get(offset + 5)
                 check(abs(sqrt(nx * nx + ny * ny + nz * nz) - 1f) < .02f) { "$id: invalid surface normal" }
                 for (channel in 6..9) check(data.get(offset + channel) in 0f..1f) { "$id: invalid color" }
