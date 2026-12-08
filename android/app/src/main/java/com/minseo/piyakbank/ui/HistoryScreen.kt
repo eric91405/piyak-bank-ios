@@ -51,6 +51,9 @@ internal fun HistoryScreen(ui: UiState, viewModel: PiyakViewModel) {
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     var submittedAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    var paySettings by rememberSaveable { mutableStateOf(false) }
+    // Pre-tax estimates for this week and the settlement periods; a minute is fine enough for a running shift.
+    val insights = remember(data.records, data.active?.segments, ui.settings.pay, ui.now / 60_000, zone) { PayInsights.of(data, ui.settings.pay, ui.now, zone) }
     val completedAmounts = remember(data.records, month, today, zone) { monthAmounts(data.records.map { it.segments }, month, ui.now, zone) }
     val amounts = completedAmounts.toMutableMap()
     data.active?.let { monthAmounts(listOf(it.segments), month, ui.now, zone).forEach { (day, amount) -> amounts[day] = (amounts[day] ?: 0L) + amount } }
@@ -70,6 +73,8 @@ internal fun HistoryScreen(ui: UiState, viewModel: PiyakViewModel) {
                 Text(monthAmount.won(), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
                 Text("선택한 달의 예상 수익 · 진행 중인 근무 포함", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
             } }
+            item(key = "pay-week") { WeekPayCard(insights) }
+            item(key = "pay-day") { PaydayCard(insights, onSettings = { paySettings = true }) }
             item { EarningsCalendar(day, today, amounts, onSelect = { selectedDay = it.toString() }) }
             item {
                 Text(day.format(KoreanDate), style = MaterialTheme.typography.titleLarge)
@@ -92,6 +97,7 @@ internal fun HistoryScreen(ui: UiState, viewModel: PiyakViewModel) {
             item { InfoText("예상 수익과 날짜는 기기의 시간대를 사용해요. 꾸미기 보상 한도는 한국 시간 기준이며, 수동 기록으로 포인트가 늘어나지 않아요.") }
         }
     }
+    if (paySettings) PaySettingsSheet(ui, viewModel, onDismiss = { paySettings = false })
     editor?.let { payload ->
         key(payload) { RecordEditor(if (payload.startsWith("new:")) null else recordFromSnapshot(payload), ui, viewModel, onDismiss = { editor = null }) }
     }

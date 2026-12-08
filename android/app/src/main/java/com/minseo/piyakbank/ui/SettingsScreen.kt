@@ -41,6 +41,7 @@ internal fun SettingsScreen(ui: UiState, viewModel: PiyakViewModel, onExport: (S
     val owner = LocalLifecycleOwner.current
     var wage by rememberSaveable { mutableStateOf(false) }
     var reset by rememberSaveable { mutableStateOf(false) }
+    var pay by rememberSaveable { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     var linkError by rememberSaveable { mutableStateOf<String?>(null) }
     var intervalMenu by remember { mutableStateOf(false) }
@@ -68,6 +69,8 @@ internal fun SettingsScreen(ui: UiState, viewModel: PiyakViewModel, onExport: (S
             SettingsGroup("근무와 우리 방") {
                 SettingLink(Icons.Rounded.Payments, "기본 시급", ui.settings.wage.toLong().won(), enabled = !ui.busy && data.active == null) { wage = true }
                 InfoText(if (data.active == null) "다음 근무의 예상 수익에 적용돼요. 시급은 꾸미기 포인트에 영향을 주지 않아요." else "진행 중인 근무는 시급을 바꿀 수 없어요. 종료 후 기록에서 수정할 수 있어요.")
+                HorizontalDivider()
+                SettingLink(Icons.Rounded.Calculate, "급여 계산", "주휴수당 · 월급날 · 목표") { pay = true }
                 HorizontalDivider()
                 SettingToggle(Icons.Rounded.Animation, "삐약이 움직임", "움직임을 줄이면 배터리 사용도 줄어들어요", ui.settings.animationEnabled, !ui.busy) { viewModel.updateAnimation(it) }
             }
@@ -115,6 +118,7 @@ internal fun SettingsScreen(ui: UiState, viewModel: PiyakViewModel, onExport: (S
     }
     if (wage) WageDialog(ui, viewModel, onDismiss = { wage = false })
     if (reset) ResetDialog(ui, viewModel, onDismiss = { reset = false })
+    if (pay) PaySettingsSheet(ui, viewModel, onDismiss = { pay = false })
     if (page != null) HelpPage(page!!, onDismiss = { page = null }, openPrivacy = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://eric91405.github.io/piyak-bank-ios/privacy-android/"))) })
     if (linkError != null) DensityAwareAlertDialog(onDismissRequest = { linkError = null }, title = { Text("연결 앱을 확인해 주세요") }, text = { Text(linkError!!) }, confirmButton = { TextButton(onClick = { linkError = null }) { Text("확인") } })
 }
@@ -223,7 +227,8 @@ private fun HelpPage(page: String, onDismiss: () -> Unit, openPrivacy: () -> Uni
         )
         else -> listOf(
             "함께 일해요" to "우리 방에서 근무 시작을 누르세요. 잠깐 쉬기를 누르면 예상 수익과 꾸미기 보상의 시간 계산이 쉬어 가요. 근무 마치기를 누르면 기록을 저장하고 포인트를 정산해요.",
-            "예상 수익과 실제 급여" to "기록된 시간과 입력한 시급으로 세전 금액을 단순 계산해요. 세금, 주휴수당, 연장·야간 수당 등은 계산하지 않아요. 실제 지급액과 다를 수 있어요.",
+            "예상 수익과 실제 급여" to "기록된 시간과 입력한 시급으로 세전 금액을 단순 계산해요. 세금, 연장·야간 수당 등은 계산하지 않아요. 실제 지급액과 다를 수 있어요.",
+            "주휴수당과 월급날" to "근무 기록의 예상 주휴수당은 한 주 15시간 이상 근무했을 때 (주 근무시간 ÷ 40, 최대 1) × 8시간 × 그 주 평균 시급으로 계산한 세전 참고치예요. 예상 수익 합계에는 더하지 않으며, 실제 지급은 근로계약과 사업장에 따라 달라요. 월급날·정산 기간·목표 수익은 설정의 급여 계산에서 정해요.",
             "일할수록 꾸미기 포인트" to "휴식을 제외한 타이머 근무 10분당 100P를 모아요. 짧은 근무도 같은 날의 시간을 합산해요. 시급과 관계없고 한국 시간 하루 최대 4,800P예요. 한 타이머의 보상은 누적 유급 24시간까지예요.",
             "나만의 방 꾸미기" to "꾸미기에서 아이템을 누르면 방에 적용된 모습을 미리 볼 수 있어요. 구매한 아이템은 보유함에 남고 같은 종류를 한 번에 하나씩 장착해요. 돈을 결제하는 기능은 없어요.",
             "기록을 놓쳤나요?" to "근무 기록에서 +를 눌러 빠진 근무를 추가하세요. 각 구간의 시급을 0원으로 적으면 휴식이에요. 수동 기록이나 편집은 예상 수익에만 반영돼요. 적립한 포인트와 레벨은 기록을 수정·삭제해도 유지돼요.",
