@@ -111,6 +111,26 @@ class PiyakRepository(
     suspend fun updateReminderMinutes(value: Int) = mutate("알림 간격을 저장했어요.") { state, _ -> SettingsPolicy.reminderMinutes(state, value) }
     /** A settings intent with nothing to announce: the screen itself shows the change. */
     suspend fun updateQuietly(change: (PersistentState) -> PersistentState) = mutate("") { state, _ -> change(state) }
+    /**
+     * Bookkeeping nobody asked for, such as which badges were already celebrated. It leaves the
+     * message on screen and the busy state alone, and a failed write is simply tried again later:
+     * nothing is published unless the database took it.
+     */
+    suspend fun record(change: (PersistentState) -> PersistentState): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            try {
+                val prior = db.read() ?: return@withLock false
+                val changed = change(prior)
+                if (changed == prior) return@withLock true
+                val next = changed.copy(revision = Math.addExact(prior.revision, 1))
+                db.save(next, prior.revision)
+                current = next
+                publish(next)
+                true
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { false }
+        }
+    }
     private fun showError(e: Exception) {
         val message = when (e) {
             is DomainException -> e.code.messageKorean
@@ -232,7 +252,7 @@ class PiyakViewModel(application: Application) : AndroidViewModel(application) {
     fun updatePeriodStart(value: Int) = quietly { SettingsPolicy.periodStart(it, value) }
     fun updateGoal(value: Int) = quietly { SettingsPolicy.goal(it, value) }
     fun updateProgressNotification(enabled: Boolean) = quietly { SettingsPolicy.progressNotification(it, enabled) }
-    fun badgesSeen(ids: Set<String>) = quietly { SettingsPolicy.badgesSeen(it, ids) }
+    fun badgesSeen(ids: Set<String>) { viewModelScope.launch { repository.record { SettingsPolicy.badgesSeen(it, ids) } } }
     fun clearMessage() = repository.clearMessage()
     fun clearError() = repository.clearError()
     fun refresh() { viewModelScope.launch { repository.refresh() } }

@@ -18,6 +18,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.minseo.piyakbank.platform.PiyakViewModel
 import com.minseo.piyakbank.platform.UiState
 
@@ -33,6 +34,7 @@ fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNot
     var homeControlsHeight by remember { mutableStateOf(0.dp) }
     val tabState = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
+    val celebrations: CelebrationCenter = viewModel()
     LaunchedEffect(ui.settings.onboarded) { if (!ui.settings.onboarded) selected = 0 }
     LaunchedEffect(ui.message) {
         ui.message?.let {
@@ -40,7 +42,9 @@ fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNot
             viewModel.clearMessage()
         }
     }
+    AchievementWatcher(ui, celebrations, viewModel::badgesSeen)
     PiyakTheme {
+        CompositionLocalProvider(LocalCelebrations provides celebrations) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             if (ui.data == null) {
                 Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -115,6 +119,9 @@ fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNot
                     confirmButton = { TextButton(onClick = viewModel::clearError) { Text("확인") } },
                 )
             }
+            // Above every tab, below dialogs: a dialog holds the line until it closes.
+            if (ui.data != null && ui.settings.onboarded) CelebrationHost(celebrations, lively = ui.settings.animationEnabled)
+        }
         }
     }
 }

@@ -139,6 +139,7 @@ internal fun DensityAwareDialog(
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
+    HoldCelebrations()
     key(density.density, density.fontScale) {
         Dialog(onDismissRequest = onDismissRequest, properties = properties, content = content)
     }
@@ -154,6 +155,7 @@ internal fun DensityAwareAlertDialog(
     text: (@Composable () -> Unit)? = null,
 ) {
     val density = LocalDensity.current
+    HoldCelebrations()
     key(density.density, density.fontScale) {
         AlertDialog(onDismissRequest = onDismissRequest, confirmButton = confirmButton,
             dismissButton = dismissButton, icon = icon, title = title, text = text)
