@@ -3,6 +3,8 @@ package com.minseo.piyakbank.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -49,7 +51,7 @@ class PlaceFlowsTest {
     private lateinit var viewModel: PiyakViewModel
     private val models = ViewModelStore()
 
-    private fun launch(place: String = Places.DEFAULT, fixture: (ClockSample) -> AppState = ::funded): AppState {
+    private fun launch(place: String = Places.DEFAULT, size: DpSize? = null, fixture: (ClockSample) -> AppState = ::funded): AppState {
         val app = ApplicationProvider.getApplicationContext<PiyakApplication>()
         check(app.packageName == QA_PACKAGE) { "Refusing to replace a non-QA app database" }
         repository = app.repository
@@ -69,7 +71,11 @@ class PlaceFlowsTest {
             viewModel = PiyakViewModel(app)
             models.put("ui-test", viewModel)
         }
-        compose.setContent { PiyakApp(viewModel, onExport = {}, onRequestNotifications = {}) }
+        compose.setContent {
+            if (size == null) PiyakApp(viewModel, onExport = {}, onRequestNotifications = {})
+            // A window of this size without changing the emulator or the user's system settings.
+            else DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size)) { PiyakApp(viewModel, onExport = {}, onRequestNotifications = {}) }
+        }
         compose.waitForIdle()
         return initial
     }
@@ -201,6 +207,27 @@ class PlaceFlowsTest {
         compose.onNodeWithText("당근 씨앗 심기 · 150 P").assertDoesNotExist()
         compose.onNodeWithContentDescription("닫기").performClick()
         assertEquals(planted.ledger, snapshot().data.ledger)
+    }
+
+    /**
+     * A short window puts the room's own buttons just above the work controls, which is where the
+     * feedback of a purchase comes up. Real touch delivery matters: an enabled button can still
+     * sit under the banner, so this presses it while the banner is up instead of waiting it out.
+     */
+    @Test fun feedbackAfterPlantingLeavesTheRoomButtonsFreeInAShortWindow() {
+        launch(place = "farm", size = DpSize(411.dp, 600.dp)) { clock -> DomainEngine.unlockPlace(funded(clock), "farm", clock) }
+        openSpot("내 텃밭")
+        described("당근 씨앗, 150 P").performScrollTo().performClick()
+        dialogButton("당근 씨앗 심기 · 150 P").assertIsEnabled().performClick()
+        waitFor("planting") { state -> state.data.ledger.any { it.relatedId == "seed.carrot" } }
+        for (button in listOf("삐약이가 지낼 곳 고르기", "삐약이가 갈 곳 고르기")) {
+            val control = described(button).performScrollTo().assertIsEnabled().fetchSemanticsNode()
+            val feedback = compose.onNodeWithText("씨앗을 심었어요. 근무 타이머를 켜고 일하면 자라요.").assertExists().fetchSemanticsNode()
+            assertFalse("Transient feedback covers the touch target of: $button", feedback.boundsInRoot.overlaps(control.boundsInRoot))
+        }
+        openSpot("내 텃밭")
+        compose.onNodeWithText("당근 자라는 중").assertExists()
+        compose.onNodeWithContentDescription("닫기").performClick()
     }
 
     @Test fun theFurnitureSpotMovesTheFurnitureForFree() {

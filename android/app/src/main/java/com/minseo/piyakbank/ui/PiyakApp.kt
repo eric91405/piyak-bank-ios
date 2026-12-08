@@ -14,6 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
@@ -32,6 +34,9 @@ fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNot
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var homeControlsHeight by remember { mutableStateOf(0.dp) }
+    // The height of the feedback banner while one is up, zero otherwise.
+    var feedbackHeight by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
     val tabState = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
     val celebrations: CelebrationCenter = viewModel()
@@ -74,7 +79,12 @@ fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNot
                         containerColor = MaterialTheme.colorScheme.background,
                         // The Home controls sit inside the scaffold content. Lift feedback above
                         // their measured height so a quick pause/finish tap never hits the snackbar.
-                        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (selected == 0) homeControlsHeight else 0.dp)) },
+                        // Lifted, it lands on the room's own buttons on a short phone, so Home also
+                        // ends its scrolling area where the banner begins (`feedbackHeight`).
+                        snackbarHost = {
+                            SnackbarHost(snackbar, Modifier.padding(bottom = if (selected == 0) homeControlsHeight else 0.dp)
+                                .onSizeChanged { feedbackHeight = with(density) { it.height.toDp() } })
+                        },
                         bottomBar = {
                             // The bar's hard shadow falls to the right and below, so it keeps a little more room there.
                             if (!wide) StickerTabBar(AppTab.entries.map { it.title to it.icon }, selected, { selected = it },
@@ -99,7 +109,7 @@ fun PiyakApp(viewModel: PiyakViewModel, onExport: (String) -> Unit, onRequestNot
                             Box(Modifier.weight(1f).fillMaxHeight()) {
                                 tabState.SaveableStateProvider(selected) {
                                     when (selected) {
-                                        0 -> HomeScreen(ui, viewModel, onShop = { selected = 1 }, onHistory = { selected = 2 }, onControlsHeightChanged = { homeControlsHeight = it })
+                                        0 -> HomeScreen(ui, viewModel, onShop = { selected = 1 }, onHistory = { selected = 2 }, onControlsHeightChanged = { homeControlsHeight = it }, feedbackHeight = feedbackHeight)
                                         1 -> ShopScreen(ui, viewModel)
                                         2 -> HistoryScreen(ui, viewModel)
                                         else -> SettingsScreen(ui, viewModel, onExport, onRequestNotifications, onRequestProgress)

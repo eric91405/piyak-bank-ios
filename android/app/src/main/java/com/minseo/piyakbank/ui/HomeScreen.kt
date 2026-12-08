@@ -47,7 +47,11 @@ import java.time.Instant
 import java.time.ZoneId
 
 @Composable
-internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Unit, onHistory: () -> Unit = {}, onControlsHeightChanged: (Dp) -> Unit = {}) {
+internal fun HomeScreen(
+    ui: UiState, viewModel: PiyakViewModel, onShop: () -> Unit, onHistory: () -> Unit = {}, onControlsHeightChanged: (Dp) -> Unit = {},
+    /** The height of the feedback banner shown just above the work controls, zero when there is none. */
+    feedbackHeight: Dp = 0.dp,
+) {
     val data = ui.data ?: return
     val density = LocalDensity.current
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
@@ -78,7 +82,9 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
         { PaydaySticker(count, Quests.paydayLabel(insights).orEmpty(), onHistory, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 16.dp)) }
     }
     Column(Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        // While a banner is up the scrolling area stops above it: the banner covers no button,
+        // and what it would have hidden can still be scrolled into view and pressed.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(bottom = feedbackHeight)) {
             val wide = maxWidth >= 760.dp
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Column(Modifier.widthIn(max = 1080.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
