@@ -35,18 +35,96 @@ The 1.2 clay redesign replaced the radius-one body sphere with a custom body mes
 and a wider head. The exporter reads the custom geometry's own vertices, so the
 regression sentinels are now the head's width (2) and the body's height (1.28).
 The behavior effects gained two hearts; notes and sleep letters are text and stay
-out of the mesh bundle. The regenerated bundle contains 403 shared meshes and
-273,756 triangles.
+out of the mesh bundle. With the bedroom and the attic the regenerated bundle contains
+496 shared meshes and 318,736 triangles.
+
+## The other rooms and the outdoor places (1.2)
+
+`ExportPlaces.swift` extends the same tool. `scene.json` stays at version 1 and only
+gains keys, so an older reader still finds the classic room:
+
+- `shells`: the bedroom and the attic (`PiyakRoomShell.swift`) for each of the nine
+  wallpapers, and where the chick sits on the bed.
+- `anchors`: where the classic room has its big furniture, floor prop and wall
+  decoration. The tool fails unless those three stand there unturned, so a room
+  layout (`PiyakRoomLayout.swift`, ported in `core/RoomLayout.kt`) is a plain move of
+  the same meshes. The asset checker compares the Kotlin layouts with the Swift ones
+  number for number.
+- `sources`: fingerprints of the two files above.
+
+`places.json`, `places.bin` and `picture-*.png` hold the four outdoor places. iOS
+does not draw a place part by part: `OutdoorBuilder.bake` merges everything static
+into one mesh per material, and the tool writes exactly those meshes, in world space,
+with each material's colour, glow, two-sidedness and repeating picture. Nothing is
+rebuilt from the place's description. Per place the manifest also carries the sky
+(16 samples of the original gradient, bottom to top), the fog, the three lights, the
+walk's stops with the ground height under each, the prop's stand, and the ground's
+height on a half-unit grid (the farm and the camp are not flat). The two camera
+framings and the share of the chick's walk the camera follows come from
+`PiyakOutdoorCamera`.
+
+Also in the bundle, baked the same way:
+
+- the 16 props of the places (`PiyakOutdoorDecor.swift`), each standing at its own
+  origin, with its label, pose and preview camera;
+- the street's snack cart and the farm's plot, which the walk adds to the world on
+  iOS, as part of those two places;
+- every crop at its four stages and picked, every snack and drink, the plot's sparkle
+  and the campfire's roasting stick.
+
+The snack cart, snacks and crops are drawn by SceneKit itself on iOS, at its default
+48 segments a round and 10 an edge, which baked to half a million triangles for
+things a finger wide. They are baked with the segment counts the places' own builder
+uses for its parts; their sizes are unchanged. Meshes of one look share a record
+while they fit 16-bit indices. The bundle holds 558 meshes and 580,404 triangles.
+
+A record in `places.bin` is a uint32 vertex count, a uint32 index count, the
+vertices and uint16 indices. A vertex is position and normal (six float32); under a
+picture two texture coordinates follow, already multiplied by the material's repeat
+counts. Every model names its buckets and its own byte range, so one place can be
+read without the rest.
+
+The small model files `import UIKit` for colours. `ModelSupport.swift` is given to
+them under that name with a module alias; the shared scene sources must not see it,
+because they choose AppKit where UIKit is missing, which is why the models are a
+module of their own. The pictures of snacks and crops that iOS draws when a menu
+opens are drawn once by the tool into `assets/thumbs/` (`snack_<id>.png`,
+`crop_<id>.png`). The GPU does not paint the same pixels twice, so a picture that
+differs only by that noise keeps its file and the tool's output stays reproducible.
+
+`check_place_assets.py` verifies the fingerprints of every original file the bundle
+was made from, the binary layout, original dimensions, unit normals, that the stops
+lie on the exported ground, the street's and the roof's known heights, the picture
+files, and that the crops and snacks are the ones in `core`. The walk
+(`PiyakOutdoorBehavior.swift`) places the plot but is not fingerprinted, as it changes
+for many reasons that leave the meshes alone; the checker holds the plot's place
+against it instead. After a change to any fingerprinted file the check fails until
+the assets are regenerated.
+
+## Generating
 
 Generate on a Mac, one process at a time with simulators closed:
 
 ```sh
-nice -n 15 xcrun swiftc -j 1 PiyakBank/Views/PiyakScene.swift \
-  PiyakBank/Shared/PiyakActivityPlan.swift PiyakBank/Shared/PiyakRoomLayout.swift \
-  PiyakBank/Shared/PiyakSpots.swift PiyakBank/Views/PiyakBehavior.swift \
-  android/scripts/ExportScene.swift -o /tmp/piyak-android-scene-export
-nice -n 15 /tmp/piyak-android-scene-export "$PWD"
+OUT=/tmp/piyak-android-scene-export; V=PiyakBank/Views; mkdir -p $OUT
+nice -n 15 xcrun swiftc -j 1 -parse-as-library -emit-module -emit-library -static \
+  -module-name PiyakModelSupport android/scripts/ModelSupport.swift \
+  -emit-module-path $OUT/PiyakModelSupport.swiftmodule -o $OUT/libPiyakModelSupport.a
+nice -n 15 xcrun swiftc -j 1 -parse-as-library -enable-testing \
+  -module-alias UIKit=PiyakModelSupport -I $OUT -emit-module -emit-library -static \
+  -module-name PiyakSmallModels $V/PiyakSnackModels.swift $V/PiyakSnackCart.swift \
+  $V/PiyakPlaceModels.swift \
+  -emit-module-path $OUT/PiyakSmallModels.swiftmodule -o $OUT/libPiyakSmallModels.a
+nice -n 15 xcrun swiftc -j 1 -I $OUT -L $OUT -lPiyakSmallModels -lPiyakModelSupport \
+  $V/PiyakScene.swift PiyakBank/Shared/PiyakActivityPlan.swift \
+  PiyakBank/Shared/PiyakRoomLayout.swift PiyakBank/Shared/PiyakSpots.swift \
+  $V/PiyakBehavior.swift $V/PiyakRoomShell.swift $V/PiyakOutdoorPaint.swift \
+  $V/PiyakOutdoorMeshes.swift $V/PiyakOutdoorScene.swift $V/PiyakOutdoorPlaces.swift \
+  $V/PiyakOutdoorDecor.swift android/scripts/ExportScene.swift \
+  android/scripts/ExportPlaces.swift -o $OUT/export
+nice -n 15 $OUT/export "$PWD"
 python3 android/scripts/check_scene_assets.py
+python3 android/scripts/check_place_assets.py
 ```
 
 `ExportScene.swift` carries its own copy of the `DecorSlot` cases, because the
@@ -56,7 +134,8 @@ asset checker compares that copy with `Economy.swift` and fails when they differ
 When the shared scene source changes, also run `scripts/GenerateAssets.swift` to
 refresh the iOS/watchOS thumbnails, mascots, icons and source fingerprint. Copy the
 97 refreshed iOS `thumb_*.imageset/image.png` files to Android's
-`app/src/main/assets/thumbs/`, and refresh the app and Wear `piyak_icon.png` copies
+`app/src/main/assets/thumbs/` (the 16 `snack_` and `crop_` pictures there are the
+export tool's own), and refresh the app and Wear `piyak_icon.png` copies
 from the generated iOS app icon, and keep `launcher_colors.xml` at the middle of the
 icon's own background so the adaptive icon's edge does not show a seam. Shared portrait renderer changes must also bump
 `WatchPortrait.rendererVersion` so Apple Watch does not retain old artwork.

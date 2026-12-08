@@ -29,6 +29,12 @@ enum ExportScene {
         var items: [String: Delta]
         var previews: [String: Preview]
         var effects: [String: [Instance]]
+        /// The bedroom and the attic: every wallpaper's shell and the built-in seats.
+        var shells: [String: Shell]
+        /// Where the classic room's furniture, prop and wall decoration stand; a layout moves them from here.
+        var anchors: [String: [Float]]
+        /// Fingerprints of the other original sources the rooms are exported from.
+        var sources: [String: String]
         var meshCount: Int
         var triangleCount: Int
         var meshBounds: [MeshBounds]
@@ -436,12 +442,18 @@ enum ExportScene {
             let name = i == 0 ? "book" : i == 1 ? "wateringCan" : i < 8 ? "drop.\(i-2)" : "heart.\(i-8)"
             effects[name] = try export(child, relativeTo: chick, useRigs: false, fixedRig: "piyak", ignoreHidden: true)
         }
+        let (shells, anchors) = try exportShells(backgrounds: ids.filter { $0.hasPrefix("bg.") })
         let sceneSource = try Data(contentsOf: root.appendingPathComponent("PiyakBank/Views/PiyakScene.swift"))
-        let manifest = Manifest(sourceSHA256: hash(sceneSource), rigs: rigs, base: base, rooms: rooms, items: items, previews: previews, effects: effects, meshCount: meshIDs.count, triangleCount: triangleCount, meshBounds: meshBounds)
+        let manifest = Manifest(sourceSHA256: hash(sceneSource), rigs: rigs, base: base, rooms: rooms, items: items, previews: previews, effects: effects,
+                                shells: shells, anchors: anchors, sources: try fingerprints(shellSources, root: root),
+                                meshCount: meshIDs.count, triangleCount: triangleCount, meshBounds: meshBounds)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         try encoder.encode(manifest).write(to: output.appendingPathComponent("scene.json"), options: .atomic)
         try meshData.write(to: output.appendingPathComponent("meshes.bin"), options: .atomic)
-        print("Exported \(ids.count) catalog items; \(meshIDs.count) shared meshes, \(triangleCount) triangles; \(meshData.count) mesh bytes")
+        print("Exported \(ids.count) catalog items and \(shells.count) more rooms; \(meshIDs.count) shared meshes, \(triangleCount) triangles; \(meshData.count) mesh bytes")
+        // The outdoor places keep their own mesh table and files.
+        meshIDs = [:]; meshData = Data(); triangleCount = 0; meshBounds = []
+        try exportPlaces(root: root, output: output)
     }
 }
 

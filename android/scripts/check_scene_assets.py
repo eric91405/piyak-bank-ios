@@ -113,4 +113,30 @@ for preview in manifest["previews"].values():
 for instances in manifest["effects"].values():
     inspect(instances)
 assert {"book", "wateringCan", *(f"drop.{i}" for i in range(6)), "heart.0", "heart.1"} == set(manifest["effects"])
-print(f"PASS: 81 room and outfit models of the 97-item catalog, 9 rooms, {manifest['meshCount']} deduplicated meshes, {triangles:,} triangles; original dimensions, floor/head/body sentinels, cactus frame continuity, binary indices, finite transforms, rig composition, source fingerprint and effects verified.")
+# The bedroom and the attic: their own walls and built-in pieces for every wallpaper.
+for path, fingerprint in manifest["sources"].items():
+    assert hashlib.sha256((ROOT / path).read_bytes()).hexdigest() == fingerprint, f"Regenerate scene assets after changing {path}"
+assert set(manifest["sources"]) == {"PiyakBank/Views/PiyakRoomShell.swift", "PiyakBank/Shared/PiyakRoomLayout.swift"}
+assert set(manifest["shells"]) == {"bedroom", "attic"}
+for shell in manifest["shells"].values():
+    assert set(shell["instances"]) == set(manifest["rooms"])
+    for instances in shell["instances"].values():
+        inspect(instances)
+bed = manifest["shells"]["bedroom"]["seats"]["interaction.bed"]
+assert len(bed) == 3 and all(map(math.isfinite, bed)) and .3 < bed[1] < .8, "The bed's seat moved off the bed"
+# A layout moves the furniture, floor prop and wall decoration from where the classic room
+# has them; the Kotlin layouts must be the original ones, number for number.
+layouts = (ROOT / "PiyakBank/Shared/PiyakRoomLayout.swift").read_text()
+ported = (ROOT / "android/core/src/main/kotlin/com/minseo/piyakbank/core/RoomLayout.kt").read_text()
+number = r"(-?[0-9.]+)"
+original_anchors = re.findall(rf"anchor\({number}, {number}, visit: \({number}, {number}\)\)", layouts)
+assert len(original_anchors) == 14 and original_anchors == re.findall(rf"anchor\({number}, {number}, {number}, {number}\)", ported), "Room layouts differ from PiyakRoomLayout.swift"
+original_walls = re.findall(rf"wall: \.init\(x: {number}, y: {number}, z: {number}", layouts)
+assert len(original_walls) == 7 and original_walls == re.findall(rf"WallSpot\({number}, {number}, {number}", ported), "Wall spots differ from PiyakRoomLayout.swift"
+standard = {"furniture": [float(original_anchors[0][0]), 0, float(original_anchors[0][1])],
+            "prop": [float(original_anchors[1][0]), 0, float(original_anchors[1][1])],
+            "wall": [float(value) for value in original_walls[0]]}
+assert manifest["anchors"].keys() == standard.keys()
+for name, expected in standard.items():
+    assert all(abs(a - b) < .0001 for a, b in zip(manifest["anchors"][name], expected)), f"The classic room's {name} anchor moved"
+print(f"PASS: 81 room and outfit models of the 97-item catalog, 9 wallpapers in 3 rooms, {manifest['meshCount']} deduplicated meshes, {triangles:,} triangles; original dimensions, floor/head/body sentinels, cactus frame continuity, binary indices, finite transforms, rig composition, source fingerprints, room layouts and effects verified.")
