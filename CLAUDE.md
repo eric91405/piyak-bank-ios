@@ -40,6 +40,8 @@ xcrun swiftc PiyakBank/Views/PiyakScene.swift PiyakBank/Views/PiyakOutdoorPaint.
 /tmp/piyak-assets "$PWD"
 ```
 
+방 장면의 부드러운 그림자는 GPU에서 매번 몇 픽셀씩 다르게 그려진다. 그래서 생성기는 그 정도 잡음만 다른 그림은 기존 파일을 그대로 둔다(`GenerateAssets.nearlySame`). 모델을 고쳤는데 그림이 안 바뀌면 이 기준보다 변화가 작은 것이다.
+
 Android 장면은 같은 iOS 원본에서 내보낸 메시를 사용한다. 원본 장면·행동을 바꾸면 [Android 장면 변환 절차](android/scripts/SCENE.md)에 따라 내보내기와 에셋 검사를 수행한다. 두 렌더러의 픽셀이 같다고 보장하지 않으며 CPU 에셋 검사가 실제 GPU 검증을 대신하지 않는다.
 
 ## 구조
