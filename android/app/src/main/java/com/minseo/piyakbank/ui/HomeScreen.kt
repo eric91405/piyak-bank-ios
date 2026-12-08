@@ -4,9 +4,11 @@ import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,8 +17,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -40,6 +45,8 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
     var confirmSession by rememberSaveable { mutableStateOf("") }
     var confirmStage by rememberSaveable { mutableStateOf("") }
     var submittedAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Above both columns: turning the phone moves the room panel, not what is open over it.
+    val visit = rememberSaveable(saver = PlaceVisit.Saver) { PlaceVisit() }
     val active = data.active
     val running = active?.segments?.lastOrNull()?.hourlyWage?.let { it > 0 } == true
     ActionCompletion(ui, submittedAt) { confirm = null; submittedAt = null }
@@ -59,7 +66,7 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
                     if (wide) {
                         Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Top) {
                             Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                                Room(ui, animationChanged = { viewModel.updateAnimation(it) })
+                                Room(ui, animationChanged = { viewModel.updateAnimation(it) }, visit = visit)
                                 GrowthCard(data)
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -68,7 +75,7 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
                             }
                         }
                     } else {
-                        Room(ui, animationChanged = { viewModel.updateAnimation(it) })
+                        Room(ui, animationChanged = { viewModel.updateAnimation(it) }, visit = visit)
                         EarningsCard(ui, todayPay, running)
                         GrowthCard(data)
                         ShopLink(onShop)
@@ -96,6 +103,7 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
             }
         }
     }
+    PlaceVisitHost(visit, ui, viewModel)
     if (confirm != null) DensityAwareAlertDialog(
         onDismissRequest = { if (!ui.busy) { confirm = null; submittedAt = null } },
         icon = { Icon(if (confirm == "start") Icons.Rounded.WbSunny else Icons.Rounded.Celebration, null) },
@@ -114,6 +122,10 @@ internal fun HomeScreen(ui: UiState, viewModel: PiyakViewModel, onShop: () -> Un
     )
 }
 
+/**
+ * The chick's place. On the home screen (`visit`) it is where the chick lives now, with the
+ * buttons to move it and to send it to a spot; in a preview it shows the item being tried.
+ */
 @Composable
 internal fun Room(
     ui: UiState,
@@ -121,16 +133,30 @@ internal fun Room(
     onboarding: Boolean = false,
     previewItemId: String? = null,
     animationChanged: ((Boolean) -> Unit)? = null,
+    visit: PlaceVisit? = null,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var room by remember { mutableStateOf<PiyakRoomView?>(null) }
     var activity by remember { mutableStateOf("반가워! 오늘도 함께해") }
     var controls by rememberSaveable { mutableStateOf(false) }
     val data = ui.data
-    val equipped = remember(data?.owned) {
+    val worn = remember(data?.owned) {
         data?.owned.orEmpty().filter { it.equipped }.mapNotNull { owned -> Catalog.items.find { it.id == owned.catalogId }?.let { it.slot.name to it.id } }.toMap()
     }
     val working = data?.active?.tracking?.working == true
+    val preview = previewItemId?.let(Catalog::find)
+    // A place's own prop is tried out where it stands, since it is seen nowhere else.
+    val away = preview?.slot?.outdoorPlace?.let(Places::find)
+    val home = if (data != null && !onboarding) Places.stored(ui.settings.place, data.ledger) else Places.all[0]
+    val place = away ?: if (previewItemId != null && !home.isIndoor) Places.all[0] else home
+    val equipped = if (away != null) worn + (preview.slot.name to preview.id) else worn
+    val growing = if (previewItemId == null && place.id == Garden.PLACE) data?.let(Garden::planting) else null
+    val stage = PiyakRoomView.Stage(
+        place = place.id, layouts = ui.settings.layouts,
+        onBreak = previewItemId == null && data?.active != null && !working,
+        garden = growing?.let { PiyakRoomView.Garden(it.crop.id, it.crop.name, it.stage) },
+        wide = away != null || visit?.wide == true,
+    )
     DisposableEffect(lifecycleOwner, room) {
         val current = room
         val observer = LifecycleEventObserver { _, event ->
@@ -144,18 +170,25 @@ internal fun Room(
         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) current?.onHostResume()
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer); current?.onHostPause() }
     }
+    // The open sheets act on this scene: the chick walks to a spot, eats, plants, poses.
+    DisposableEffect(visit, room) {
+        val current = room
+        if (visit != null && current != null) visit.view = current
+        onDispose { if (visit != null && visit.view === current) visit.view = null }
+    }
     Column(modifier.clip(RoundedCornerShape(30.dp)).background(Brush.linearGradient(listOf(Lavender, Peach))), verticalArrangement = Arrangement.spacedBy(0.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp), tint = WarmInk)
-            Text(if (previewItemId != null) "우리 방에 놓아 볼까요?" else activity, color = WarmInk, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text(if (away != null) "${away.title}에 놓아 볼까요?" else if (previewItemId != null) "우리 방에 놓아 볼까요?" else activity, color = WarmInk, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             if (!onboarding && data != null) Text("Lv. ${DomainEngine.level(data)}", color = WarmInk, style = MaterialTheme.typography.labelLarge)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val roomHeight = (maxWidth * 0.77f).coerceIn(230.dp, 380.dp)
+            val roomHeight = if (visit?.wide == true) (maxWidth * 1.08f).coerceIn(300.dp, 560.dp) else (maxWidth * 0.77f).coerceIn(230.dp, 380.dp)
             // Keep the spoken description on a Compose parent. AndroidView's native
             // accessibility exclusion otherwise also hides semantics on its modifier.
             Box(Modifier.fillMaxWidth().height(roomHeight).semantics(mergeDescendants = true) {
-                contentDescription = "삐약이와 가구가 있는 3D 방. 아래 버튼으로 놀아 주거나 시점을 바꿀 수 있어요."
+                contentDescription = if (place.isIndoor) "삐약이와 가구가 있는 3D 방. 아래 버튼으로 놀아 주거나 시점을 바꿀 수 있어요."
+                    else "삐약이가 있는 ${place.title}. 아래 버튼으로 놀아 주거나 갈 곳을 고를 수 있어요."
             }) {
                 AndroidView(
                     factory = { context -> PiyakRoomView(context).also { view ->
@@ -164,12 +197,19 @@ internal fun Room(
                         view.onActivityChanged = { activity = it }
                         room = view
                     } },
-                    update = { it.configure(equipped, ui.settings.animationEnabled && previewItemId == null, working, previewItemId) },
+                    update = { it.configure(equipped, ui.settings.animationEnabled && previewItemId == null, working, if (away != null) null else previewItemId, stage) },
                     modifier = Modifier.matchParentSize(),
                 )
             }
         }
         if (!onboarding) {
+            if (visit != null && data != null) {
+                val waits = harvestWaits(place.id, data)
+                FlowRow(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PanelButton(placeIcon(place.id), place.title, "삐약이가 지낼 곳 고르기, 지금 ${place.title}", enabled = !ui.busy) { visit.places = true }
+                    PanelButton(Icons.AutoMirrored.Rounded.DirectionsWalk, "갈 곳", if (waits) "삐약이가 갈 곳 고르기, 텃밭을 수확할 수 있어요" else "삐약이가 갈 곳 고르기", dot = waits) { visit.spots = true }
+                }
+            }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 IconButton(onClick = { controls = !controls }) { Icon(Icons.Rounded.RotateRight, "방 시점 조절", tint = WarmInk) }
                 if (animationChanged != null) IconButton(onClick = { animationChanged(!ui.settings.animationEnabled) }, enabled = !ui.busy) {
@@ -185,9 +225,29 @@ internal fun Room(
                 IconButton(onClick = { room?.zoomBy(1.15f) }) { Icon(Icons.Rounded.ZoomIn, "방 확대", tint = WarmInk) }
                 IconButton(onClick = { room?.zoomBy(0.87f) }) { Icon(Icons.Rounded.ZoomOut, "방 축소", tint = WarmInk) }
                 IconButton(onClick = { room?.resetCamera() }) { Icon(Icons.Rounded.CenterFocusStrong, "기본 시점으로", tint = WarmInk) }
+                if (visit != null) IconButton(onClick = { visit.wide = !visit.wide }) {
+                    Icon(if (visit.wide) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull, if (visit.wide) "${place.title} 작게 보기" else "${place.title} 크게 보기", tint = WarmInk)
+                }
             }
         }
-        Text(if (previewItemId != null) "미리보기는 구매하거나 장착하기 전까지 저장되지 않아요" else "삐약이를 톡 누르거나 방을 돌려 보세요", color = WarmInk.copy(alpha = .75f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
+        Text(if (previewItemId != null) "미리보기는 구매하거나 장착하기 전까지 저장되지 않아요"
+            else if (visit != null && place.isOutdoor) "삐약이를 톡 누르거나 ‘갈 곳’에서 할 일을 골라 보세요"
+            else "삐약이를 톡 누르거나 방을 돌려 보세요", color = WarmInk.copy(alpha = .75f), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
+    }
+}
+
+/** A button on the room panel: where the chick lives, where it can go. `dot`: something waits there. */
+@Composable
+private fun PanelButton(icon: ImageVector, title: String, description: String, enabled: Boolean = true, dot: Boolean = false, onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White, contentColor = WarmInk, disabledContainerColor = Color.White.copy(alpha = .6f), disabledContentColor = WarmInk.copy(alpha = .6f)),
+        modifier = Modifier.semantics { contentDescription = description }) {
+        Box(contentAlignment = Alignment.TopEnd) {
+            Icon(icon, null, Modifier.size(19.dp))
+            if (dot) Box(Modifier.size(8.dp).background(Color(0xFFD64545), CircleShape))
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(title, modifier = Modifier.clearAndSetSemantics {})
     }
 }
 

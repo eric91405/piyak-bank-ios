@@ -213,10 +213,12 @@ class PiyakRoomView(context: Context) : FrameLayout(context) {
     /** The chick poses for the camera; `onPicture` gets what the place looked like then, or null. */
     fun takePhoto(style: Int, onPicture: (Bitmap?) -> Unit) {
         if (!canRender() || !outdoors) { onPicture(null); return }
-        renderer.photo(style) { renderer.capture = { picture -> main.post { onPicture(picture) } } }
+        var answered = false
+        fun answer(picture: Bitmap?) { if (!answered) { answered = true; onPicture(picture) } }
+        renderer.photo(style) { renderer.capture = { picture -> main.post { answer(picture) } } }
         requestFrame()
-        // A frame may never come (the panel scrolled away): do not leave the caller waiting.
-        main.postDelayed({ if (renderer.capture != null) { renderer.capture = null; onPicture(null) } }, 4_000)
+        // A frame may never come (the panel scrolled away): the caller is answered all the same.
+        main.postDelayed({ if (!answered) { renderer.capture = null; answer(null) } }, 5_000)
     }
 
     private fun act(action: PlaceChoreography.Action, held: String? = null) {

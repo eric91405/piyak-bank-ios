@@ -80,19 +80,7 @@ internal fun ShopScreen(ui: UiState, viewModel: PiyakViewModel) {
                     Text("마음에 드는 아이템을 모아 나만의 방을 만들어 보세요.", style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            items(items, key = { it.id }) { item ->
-                val ownership = owned[item.id]
-                Surface(shape = RoundedCornerShape(23.dp), tonalElevation = 1.dp, color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().clickable { selected = item.id }.semantics(mergeDescendants = true) {
-                    contentDescription = "${item.name}, ${item.slot.label}, ${if (ownership?.equipped == true) "장착 중" else if (ownership != null) "보유 중" else item.price.commas() + " 포인트"}. 미리보기"
-                }) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        ItemThumbnail(item.id, item.name, Modifier.fillMaxWidth().aspectRatio(1f))
-                        Text(item.slot.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(item.name, style = MaterialTheme.typography.titleMedium)
-                        Text(if (ownership?.equipped == true) "✓ 장착 중" else if (ownership != null) "보유 중" else item.price.toLong().points(), style = MaterialTheme.typography.labelLarge, color = if (ownership?.equipped == true) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
-                    }
-                }
-            }
+            items(items, key = { it.id }) { item -> ItemCard(item, owned[item.id]) { selected = item.id } }
         }
     }
     selected?.let { id -> Catalog.items.find { it.id == id }?.let { item ->
@@ -100,14 +88,38 @@ internal fun ShopScreen(ui: UiState, viewModel: PiyakViewModel) {
     } }
 }
 
+/** One item on a shelf: its picture, kind, name and price or whether it is owned. */
 @Composable
-private fun ItemDetail(item: CatalogItem, ui: UiState, viewModel: PiyakViewModel, onDismiss: () -> Unit) {
+internal fun ItemCard(item: CatalogItem, ownership: OwnedItem?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(shape = RoundedCornerShape(23.dp), tonalElevation = 1.dp, color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth().clickable(onClick = onClick).semantics(mergeDescendants = true) {
+        contentDescription = "${item.name}, ${item.slot.label}, ${if (ownership?.equipped == true) "장착 중" else if (ownership != null) "보유 중" else item.price.commas() + " 포인트"}. 미리보기"
+    }) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            ItemThumbnail(item.id, item.name, Modifier.fillMaxWidth().aspectRatio(1f))
+            Text(item.slot.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(item.name, style = MaterialTheme.typography.titleMedium)
+            Text(if (ownership?.equipped == true) "✓ 장착 중" else if (ownership != null) "보유 중" else item.price.toLong().points(), style = MaterialTheme.typography.labelLarge, color = if (ownership?.equipped == true) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+/**
+ * `onSetOut`: the item was bought or put out from a spot of the place (갈 곳). The sheet then
+ * closes so the place shows what changed.
+ */
+@Composable
+internal fun ItemDetail(item: CatalogItem, ui: UiState, viewModel: PiyakViewModel, onDismiss: () -> Unit, onSetOut: (() -> Unit)? = null) {
     val data = ui.data ?: return
     val ownership = data.owned.find { it.catalogId == item.id }
     val balance = DomainEngine.balance(data)
+    val outdoor = item.slot.outdoorPlace?.let(Places::find)
     var confirmPurchase by rememberSaveable(item.id) { mutableStateOf(false) }
     var submittedAt by rememberSaveable(item.id) { mutableStateOf<Long?>(null) }
-    ActionCompletion(ui, submittedAt) { confirmPurchase = false; submittedAt = null }
+    var settingOut by rememberSaveable(item.id) { mutableStateOf(false) }
+    ActionCompletion(ui, submittedAt) {
+        confirmPurchase = false; submittedAt = null
+        if (settingOut && onSetOut != null) { settingOut = false; onSetOut(); onDismiss() }
+    }
     DensityAwareDialog(onDismissRequest = { if (!ui.busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.padding(14.dp).widthIn(max = 650.dp).fillMaxWidth().fillMaxHeight(.94f), shape = RoundedCornerShape(30.dp), color = MaterialTheme.colorScheme.background) {
             Column {
@@ -125,15 +137,16 @@ private fun ItemDetail(item: CatalogItem, ui: UiState, viewModel: PiyakViewModel
                             Text(if (ownership != null) "내 보유 아이템" else item.price.toLong().points(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                         }
                     }
-                    InfoText(if (item.slot.isRoom) "방의 ${item.slot.label} 자리에 놓아요. 같은 종류는 한 번에 하나만 장착할 수 있어요." else "삐약이의 ${item.slot.label}을 바꿔요. 같은 종류는 한 번에 하나만 장착할 수 있어요.")
+                    InfoText(if (outdoor != null) "${outdoor.title} 전용 소품이에요. 그곳에서만 보이고, 한 번에 하나만 놓을 수 있어요."
+                        else if (item.slot.isRoom) "방의 ${item.slot.label} 자리에 놓아요. 같은 종류는 한 번에 하나만 장착할 수 있어요." else "삐약이의 ${item.slot.label}을 바꿔요. 같은 종류는 한 번에 하나만 장착할 수 있어요.")
                     ErrorText(ui.error)
                 }
                 Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("내 포인트 ${balance.points()}", style = MaterialTheme.typography.bodySmall)
                         when {
-                            ownership?.equipped == true -> OutlinedButton(onClick = { submittedAt = ui.actionRevision; viewModel.unequip(item.slot) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("장착 해제") }
-                            ownership != null -> Button(onClick = { submittedAt = ui.actionRevision; viewModel.equip(item.id) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("우리 방에 장착하기") }
+                            ownership?.equipped == true -> OutlinedButton(onClick = { settingOut = false; submittedAt = ui.actionRevision; viewModel.unequip(item.slot) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("장착 해제") }
+                            ownership != null -> Button(onClick = { settingOut = true; submittedAt = ui.actionRevision; viewModel.equip(item.id) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(if (outdoor != null) "${outdoor.title}에 놓기" else "우리 방에 장착하기") }
                             else -> Button(onClick = { confirmPurchase = true }, enabled = balance >= item.price && !ui.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                                 Text(if (balance < item.price) "${(item.price - balance).points()} 더 필요해요" else "${item.price.toLong().points()}로 구매")
                             }
@@ -152,7 +165,7 @@ private fun ItemDetail(item: CatalogItem, ui: UiState, viewModel: PiyakViewModel
             Text("아이템은 계속 보유할 수 있고, 구매로 레벨이 내려가지 않아요.")
             ErrorText(ui.error)
         } },
-        confirmButton = { Button(onClick = { submittedAt = ui.actionRevision; viewModel.purchase(item.id) }, enabled = !ui.busy && balance >= item.price && ownership == null) { Text("구매하기") } },
+        confirmButton = { Button(onClick = { settingOut = true; submittedAt = ui.actionRevision; viewModel.purchase(item.id) }, enabled = !ui.busy && balance >= item.price && ownership == null) { Text("구매하기") } },
         dismissButton = { TextButton(onClick = { confirmPurchase = false }, enabled = !ui.busy) { Text("취소") } },
     )
 }
