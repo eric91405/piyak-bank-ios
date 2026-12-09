@@ -44,6 +44,8 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.draw.drawWithContent
@@ -149,6 +151,14 @@ internal fun GlassIconButton(icon: ImageVector, label: String, enabled: Boolean 
 /** A sheet's text button. `plain` draws the label in the text colour, as iOS does where no tint reaches the sheet (급여 계산). */
 internal data class SheetAction(val label: String, val bold: Boolean = false, val enabled: Boolean = true, val plain: Boolean = false, val onClick: () -> Unit)
 
+/**
+ * What a half sheet's content puts on the part whose middle has to show above its bottom bar at half
+ * height, such as the first row of snack or seed cards. As on iPhone the bar may cover their lower
+ * edge, but on a short phone it would cover their middle too, and a tap on a card would press the
+ * bar's buy button instead: once such a sheet has come to rest at half height it goes on up to full.
+ */
+internal val LocalHalfSheetMustShow = staticCompositionLocalOf<Modifier> { Modifier }
+
 /** The centred title of a page or a sheet: Jua 18 in the text colour, as the iPhone's sticker titles. */
 internal val BarTitle = TextStyle(fontFamily = Jua, fontSize = 18.sp, lineHeight = 22.sp)
 
@@ -188,6 +198,8 @@ internal fun IosSheet(
     val side = with(density) { 8.dp.toPx() }
     val below = with(density) { (if (nav < 32.dp) 10.dp else nav + 6.dp).toPx() }
     val radius = with(density) { 38.dp.toPx() }
+    // The sheet, the bar, and what has to show above the bar at half height (see LocalHalfSheetMustShow).
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(3) }
     key(density.density, density.fontScale) {
         ModalBottomSheet(
             onDismissRequest = { if (canClose) onDismiss() },
@@ -209,12 +221,22 @@ internal fun IosSheet(
             // As on iPhone, a half-height sheet goes up to full height when the keyboard comes up.
             val typing = WindowInsets.isImeVisible
             LaunchedEffect(typing) { if (typing && half) runCatching { state.expand() } }
+            // Once it has come to rest at half height the first time, a sheet whose must-show part has its middle under
+            // the bar (a short phone: a tap on a first card would press the bar) goes on to full height.
+            if (half && bottomBar != null) LaunchedEffect(state) {
+                snapshotFlow { state.currentValue == SheetValue.PartiallyExpanded && state.targetValue == SheetValue.PartiallyExpanded }.first { it }
+                withFrameNanos { }
+                val (sheet, bar, row) = placed
+                if (sheet == null || bar == null || row == null || !sheet.isAttached || !bar.isAttached || !row.isAttached) return@LaunchedEffect
+                if (sheet.localBoundingBoxOf(row, clipBounds = false).center.y > sheet.localBoundingBoxOf(bar, clipBounds = false).top) runCatching { state.expand() }
+            }
             Box(
                 Modifier.fillMaxSize()
                     .onGloballyPositioned { c ->
                         val root = c.findRootCoordinates().size.height
                         hidden = (c.positionInRoot().y + c.size.height - root).coerceAtLeast(0f)
                         float = if (half && c.size.height > 0) (hidden / (c.size.height / 2f)).coerceIn(0f, 1f) else 0f
+                        placed[0] = c
                     }
                     // In from the sides while it floats.
                     .layout { measurable, constraints ->
@@ -249,7 +271,8 @@ internal fun IosSheet(
                         }
                     }
                     // A sheet's own bar sets where its first section starts, wherever the sheet was opened from.
-                    CompositionLocalProvider(LocalLeadTop provides 4.dp) {
+                    CompositionLocalProvider(LocalLeadTop provides 4.dp,
+                        LocalHalfSheetMustShow provides Modifier.onGloballyPositioned { placed[2] = it }) {
                         Column(
                             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                                 .padding(contentPadding).padding(bottom = with(density) { barHeight.toDp() })
@@ -263,6 +286,7 @@ internal fun IosSheet(
                         // Half open, part of the sheet hangs below the screen: lift the bar by as much so it stays in sight.
                         .offset { IntOffset(0, -(hidden + below * float).roundToInt()) }
                         .onSizeChanged { barHeight = it.height }
+                        .onGloballyPositioned { placed[1] = it }
                         .background(page)
                         .then(if (float > 0f) Modifier else Modifier.navigationBarsPadding()).imePadding()
                         .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 8.dp),

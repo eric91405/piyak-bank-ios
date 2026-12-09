@@ -183,12 +183,16 @@ internal fun <T> CardRows(items: List<T>, minWidth: Dp = 150.dp, spacing: Dp = 1
     }
 }
 
-/** Two columns whatever the width, as the iPhone's snack and seed grids (`LazyVGrid` of two flexible columns). */
+/**
+ * Two columns whatever the width, as the iPhone's snack and seed grids (`LazyVGrid` of two flexible columns).
+ * The middle of the first row has to show above the sheet's buy bar, or a short phone takes the sheet on to full height.
+ */
 @Composable
 private fun <T> TwoColumns(items: List<T>, spacing: Dp = 12.dp, cell: @Composable (T) -> Unit) {
+    val mustShow = LocalHalfSheetMustShow.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing)) {
-        items.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically) {
+        items.chunked(2).forEachIndexed { index, row ->
+            Row(if (index == 0) mustShow else Modifier, horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically) {
                 row.forEach { item -> Box(Modifier.weight(1f)) { cell(item) } }
                 if (row.size < 2) Spacer(Modifier.weight(1f))
             }
@@ -726,7 +730,7 @@ internal fun GardenSheet(ui: UiState, viewModel: PiyakViewModel, onPlanted: (Cro
         SheetHeader({ modifier ->
             BookBadge("수확 도감 ${Garden.crops.count { (harvested[it.id] ?: 0) > 0 }} / ${Garden.crops.size}", Icons.Rounded.ShoppingBasket, Mint, modifier)
         }, balance)
-        if (planting != null) StickerBox(Modifier.fillMaxWidth(), color = if (planting.isReady) Sunflower else MaterialTheme.colorScheme.surface,
+        if (planting != null) StickerBox(Modifier.fillMaxWidth().then(LocalHalfSheetMustShow.current), color = if (planting.isReady) Sunflower else MaterialTheme.colorScheme.surface,
             radius = 24.dp, depth = 3.dp, inner = Modifier.semantics(mergeDescendants = true) {}) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AssetPicture("crop_${planting.crop.id}", Modifier.fillMaxWidth().height(120.dp), scale = (.55 + .45 * planting.progress).toFloat())

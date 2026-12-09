@@ -203,7 +203,14 @@ class PlaceFlowsTest {
         val balance = DomainEngine.balance(original)
         openSpot("내 텃밭")
         compose.onNodeWithText("수확 도감 0 / ${Garden.crops.size}").assertExists()
+        // The middle of the first seeds shows above the buy bar, also on a short phone where half the
+        // screen cannot hold it (the sheet goes on to full height there): a tap on a card picks it and
+        // never lands on the bar's 상추 씨앗 심기.
+        val card = described("당근 씨앗, 150 P").fetchSemanticsNode().boundsInWindow
+        val bar = dialogButton("상추 씨앗 심기 · 100 P").fetchSemanticsNode().boundsInWindow
+        assertTrue("the middle of seed card $card is under the buy bar $bar", card.center.y < bar.top)
         described("당근 씨앗, 150 P").performScrollTo().performClick()
+        assertEquals(balance, DomainEngine.balance(snapshot().data))
         dialogButton("당근 씨앗 심기 · 150 P").assertIsEnabled().performClick()
         waitFor("planting") { state -> state.data.ledger.any { it.relatedId == "seed.carrot" } }
         compose.onNodeWithText("내 텃밭").assertDoesNotExist()
