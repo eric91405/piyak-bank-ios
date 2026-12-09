@@ -46,7 +46,7 @@ iOS의 홈 ‘말 걸기’(Apple 기기 안 모델 전용)와 Siri·단축어�
 | Gradle Wrapper | 8.14, 배포 ZIP SHA-256 검증 |
 | JDK | 17 이상, 개발 빌드에 Android Studio JBR 21 사용 |
 | Android SDK | compileSdk 36 |
-| 휴대폰·태블릿 | minSdk 26, targetSdk 36, versionCode 1 |
+| 휴대폰·태블릿 | minSdk 26, targetSdk 36, versionCode 2 |
 | Wear OS | minSdk 30, targetSdk 35, versionCode 1000001 |
 | 설치 패키지 ID | 두 앱 모두 `com.minseo.piyakbank` |
 | UI / 그래픽 | Jetpack Compose·Material 3 / OpenGL ES 2.0 |
