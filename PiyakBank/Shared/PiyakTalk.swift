@@ -5,6 +5,24 @@ enum PiyakTalkAction: String, CaseIterable, Sendable {
     case greet, cheer, dance, read, water, stretch, lookAround, nap, comfort
 }
 
+/// Why the chick stands still on the home screen. The scene stops moving for each of these,
+/// so the bubble says which one it is instead of leaving a request unanswered in motion.
+enum PiyakPause: Equatable, Sendable, CaseIterable {
+    /// The device is hot (thermal state serious or critical).
+    case hot
+    case lowPower
+    case reduceMotion
+
+    /// Shown in the bubble while the chick rests.
+    var status: String {
+        switch self {
+        case .hot: "기기가 식을 때까지 쉬고 있어요"
+        case .lowPower: "저전력 모드에서는 쉬고 있어요"
+        case .reduceMotion: "동작 줄이기 설정으로 쉬고 있어요"
+        }
+    }
+}
+
 /// One spoken request on its way to the scene. `id` changes for every request,
 /// so the same words twice still play twice.
 struct PiyakTalkRequest: Equatable, Sendable {
@@ -44,6 +62,13 @@ enum PiyakTalk {
         return (action, pick(lines[action] ?? unsure, sequence))
     }
 
+    /// The reply as the bubble shows it. While the chick cannot move, a second line says why,
+    /// so "춤 한 곡!" from a chick standing still does not look like a broken screen.
+    static func bubble(for line: String, still pause: PiyakPause?) -> String {
+        guard let pause else { return line }
+        return line + "\n" + stillLine(pause)
+    }
+
     private static func pick(_ options: [String], _ sequence: UInt64) -> String {
         options[Int(sequence % UInt64(options.count))]
     }
@@ -78,4 +103,12 @@ enum PiyakTalk {
         .comfort: ["오늘 정말 고생 많았어", "토닥토닥, 내가 옆에 있을게"],
     ]
     private static let unsure = ["삐약? 잘 몰라도 반가워!", "삐약! 무슨 말인지 궁금해"]
+    /// Said under a reply while the scene is paused: the request is heard, only not acted out.
+    static func stillLine(_ pause: PiyakPause) -> String {
+        switch pause {
+        case .hot: "기기가 식을 때까지 말로만 할게"
+        case .lowPower: "저전력 모드라 지금은 말로만 할게"
+        case .reduceMotion: "동작 줄이기 설정이라 말로만 할게"
+        }
+    }
 }

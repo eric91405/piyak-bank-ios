@@ -79,11 +79,11 @@ struct CharacterComposite: View {
         #endif
         return powerLimited || thermalState != .nominal ? 30 : 60
     }
-    private var playbackPauseReason: String? {
+    private var playbackPauseReason: PiyakPause? {
         guard animateLife, visible, intersectsScreen, phase == .active else { return nil }
-        if thermalState == .serious || thermalState == .critical { return "기기가 식을 때까지 쉬고 있어요" }
-        if powerLimited { return "저전력 모드에서는 쉬고 있어요" }
-        if motionReduced { return "동작 줄이기 설정으로 쉬고 있어요" }
+        if thermalState == .serious || thermalState == .critical { return .hot }
+        if powerLimited { return .lowPower }
+        if motionReduced { return .reduceMotion }
         return nil
     }
     private var debugPlaybackGate: String? {
@@ -181,7 +181,7 @@ struct PiyakSceneView: UIViewRepresentable {
     var layout: PiyakRoomLayout = .standard
     var expanded = false
     var debugPlaybackGate: String?
-    var playbackPauseReason: String?
+    var playbackPauseReason: PiyakPause?
 
     final class Coordinator: NSObject {
         var key = ""
@@ -195,7 +195,7 @@ struct PiyakSceneView: UIViewRepresentable {
         var wasAnimating = false
         var renderingEnabled = false
         var lifeAnimating = false
-        var playbackPauseReason: String?
+        var playbackPauseReason: PiyakPause?
         var onInteract: (() -> Void)?
         var lastInteractionID: Int?
         /// A request already present at the first update is not replayed.
@@ -540,7 +540,7 @@ struct PiyakSceneView: UIViewRepresentable {
                               coordinator.sceneGeneration == generation,
                               coordinator.lastInteractionID == expectedID,
                               !coordinator.wasAnimating else { return }
-                        let label = coordinator.playbackPauseReason.map { "반가워! " + $0 }
+                        let label = coordinator.playbackPauseReason.map { "반가워! " + $0.status }
                             ?? "반가워! 쉬면서도 함께할게"
                         coordinator.lastActivity = label
                         coordinator.onActivity(label)
@@ -558,13 +558,15 @@ struct PiyakSceneView: UIViewRepresentable {
                     view.setNeedsDisplay()
                 } else {
                     // Paused, or another reaction is still playing: the chick still answers.
+                    // Paused, it also says why it is not moving, or the request looks ignored.
                     let generation = coordinator.sceneGeneration
                     Task { @MainActor [weak coordinator] in
                         guard let coordinator, !coordinator.invalidated,
                               coordinator.sceneGeneration == generation,
                               coordinator.lastTalkID == talk.id else { return }
-                        coordinator.lastActivity = talk.line
-                        coordinator.onActivity(talk.line)
+                        let line = PiyakTalk.bubble(for: talk.line, still: coordinator.playbackPauseReason)
+                        coordinator.lastActivity = line
+                        coordinator.onActivity(line)
                     }
                 }
             }
@@ -647,7 +649,7 @@ struct PiyakSceneView: UIViewRepresentable {
                 guard let coordinator, !coordinator.invalidated, coordinator.sceneGeneration == generation,
                       coordinator.playbackPauseReason == expectedReason else { return }
                 let label: String
-                if let expectedReason { label = expectedReason }
+                if let expectedReason { label = expectedReason.status }
                 else {
                     guard coordinator.wasAnimating else { return }
                     let current = coordinator.behavior?.currentActivity ?? ""

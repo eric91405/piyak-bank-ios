@@ -91,3 +91,25 @@ import Testing
         #expect(visit.activity == activity && visit.point == here && visit.duration > 2)
     }
 }
+
+@Test func aPausedChickSaysWhyItIsNotMoving() {
+    let reply = PiyakTalk.reply(to: .dance, sequence: 0).line
+    // Moving: the reply alone, as before.
+    #expect(PiyakTalk.bubble(for: reply, still: nil) == reply)
+    var stillLines = Set<String>()
+    for pause in PiyakPause.allCases {
+        let bubble = PiyakTalk.bubble(for: reply, still: pause)
+        let still = PiyakTalk.stillLine(pause)
+        // The reply stays first, and the reason follows on its own line.
+        #expect(bubble == reply + "\n" + still)
+        #expect(!still.isEmpty && still.count <= 20, "\(pause)")
+        #expect(!pause.status.isEmpty)
+        #expect(!still.contains("포인트") && !still.contains("원") && !still.contains("P"))
+        stillLines.insert(still)
+    }
+    // Each reason reads differently: hot, Low Power Mode and Reduce Motion are fixed in different places.
+    #expect(stillLines.count == PiyakPause.allCases.count)
+    #expect(PiyakTalk.stillLine(.hot).contains("기기"))
+    #expect(PiyakTalk.stillLine(.lowPower).contains("저전력"))
+    #expect(PiyakTalk.stillLine(.reduceMotion).contains("동작 줄이기"))
+}
