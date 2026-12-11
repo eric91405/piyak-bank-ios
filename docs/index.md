@@ -13,7 +13,8 @@ permalink: /
 ## 받기
 
 - **iPhone · Apple Watch:** [App Store에서 받기](https://apps.apple.com/kr/app/id6816129028)
-- **Android · Wear OS:** Google Play 출시를 준비하고 있어요.
+- **Android:** [Google Play에서 받기](https://play.google.com/store/apps/details?id=com.minseo.piyakbank)
+- **Wear OS:** 시계 앱은 출시를 준비하고 있어요.
 
 ## 이런 걸 할 수 있어요
 
